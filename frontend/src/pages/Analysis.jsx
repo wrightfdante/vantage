@@ -1347,7 +1347,7 @@ export default function AnalysisPage() {
                   </div>
                   <div style={{ padding: '8px 14px' }}>
                     {Object.entries(narrByCat).sort((a, b) => b[1].articles - a[1].articles).map(([cat, d]) => {
-                      const sentColor = d.avgSent < -0.15 ? '#c53030' : d.avgSent > 0.15 ? '#276749' : '#718096'
+                      const sentColor = d.avgSent < -0.4 ? '#c53030' : d.avgSent < -0.2 ? '#e38b29' : d.avgSent > 0.2 ? '#276749' : '#718096'
                       return (
                         <div key={cat} style={{ marginBottom: '8px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
@@ -1365,7 +1365,7 @@ export default function AnalysisPage() {
                             {d.items.sort((a, b) => (a.sentiment || 0) - (b.sentiment || 0)).slice(0, 20).map((n, j) => (
                               <div key={j} title={n.narrative} style={{
                                 flex: n.article_count || 1,
-                                background: (n.sentiment || 0) < -0.3 ? '#c53030' : (n.sentiment || 0) < -0.1 ? '#fc8181' : (n.sentiment || 0) > 0.3 ? '#276749' : (n.sentiment || 0) > 0.1 ? '#68d391' : '#a0aec0',
+                                background: (n.sentiment || 0) < -0.5 ? '#c53030' : (n.sentiment || 0) < -0.25 ? '#e38b29' : (n.sentiment || 0) > 0.25 ? '#276749' : (n.sentiment || 0) > 0.05 ? '#68d391' : '#a0aec0',
                                 borderRight: '1px solid #fff',
                                 opacity: n.status === 'escalating' ? 1 : 0.6,
                               }} />
@@ -2446,14 +2446,16 @@ export default function AnalysisPage() {
         const data = (fcData || []).filter(e => !fcSearchUpper || e.country_code?.includes(fcSearchUpper) || (e.country_name || '').toUpperCase().includes(fcSearchUpper))
         const sel = fcSelected
         const FACTOR_LABELS = {
-          profile_risk: 'Country Profile', news_signal: 'News Sentiment', gdelt_signal: 'Event Intelligence',
-          conflict_zone: 'Conflict Zone', sanctions_pressure: 'Sanctions', volume_spike: 'Volume Spike',
-          economic_stress: 'Economic Stress', dependency_risk: 'External Dependency', pressure_signal: 'Pressure Index',
+          profile_risk: 'Country Profile', conflict_events: 'Conflict Events', news_signal: 'News Sentiment',
+          gdelt_signal: 'Event Intelligence', conflict_zone: 'Conflict Zone', sanctions_pressure: 'Sanctions',
+          volume_spike: 'Volume Spike', economic_stress: 'Economic Stress', dependency_risk: 'External Dependency',
+          pressure_signal: 'Pressure Index', market_volatility: 'Market Volatility', policy_activity: 'Policy Activity',
         }
         const FACTOR_COLORS = {
-          profile_risk: '#2c5282', news_signal: '#6b46c1', gdelt_signal: '#975a16',
+          profile_risk: '#2c5282', conflict_events: '#9b2c2c', news_signal: '#6b46c1', gdelt_signal: '#975a16',
           conflict_zone: '#c53030', sanctions_pressure: '#dd6b20', volume_spike: '#d69e2e',
           economic_stress: '#e53e3e', dependency_risk: '#2c7a7b', pressure_signal: '#805ad5',
+          market_volatility: '#2b6cb0', policy_activity: '#553c9a',
         }
         const factorChartData = sel ? Object.entries(FACTOR_LABELS).map(([key, label]) => ({
           factor: label, value: Math.round((sel.factors?.[key] || 0) * 100), fill: FACTOR_COLORS[key],
@@ -2647,7 +2649,7 @@ export default function AnalysisPage() {
 
                   {/* Factor breakdown chart */}
                   <div style={s.card}>
-                    <div style={s.sectionTitle}>Risk Factor Analysis (8 sources)</div>
+                    <div style={s.sectionTitle}>Risk Factor Analysis (12 sources)</div>
                     <ResponsiveContainer width="100%" height={220}>
                       <BarChart data={factorChartData} layout="vertical" margin={{ left: 100, right: 30 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" />

@@ -196,6 +196,12 @@ def rebuild_country_profiles():
             sanction_count = sanctions_map.get(country_code, 0)
             threat_count = cyber_threat_map.get(country_code, 0)
 
+            # Data-availability baseline: countries with data but benign
+            # indicators should score higher than countries with zero data.
+            has_econ = bool(e)
+            has_news = n["count"] > 0
+            has_gdelt = bool(g)
+
             # === CONFLICT RISK (0-100) ===
             conflict_risk = 0.0
 
@@ -268,6 +274,9 @@ def rebuild_country_profiles():
             # === ECONOMIC RISK (0-100) ===
             economic_risk = 0.0
 
+            if has_econ:
+                economic_risk += 3  # baseline: economy exists, inherent risk
+
             gdp_growth = e.get("NY.GDP.MKTP.KD.ZG")
             if gdp_growth is not None:
                 if gdp_growth < -5:
@@ -276,6 +285,8 @@ def rebuild_country_profiles():
                     economic_risk += 30
                 elif gdp_growth < 1:
                     economic_risk += 15
+                elif gdp_growth < 3:
+                    economic_risk += 5
 
             debt_gdp = e.get("GC.DOD.TOTL.GD.ZS")
             if debt_gdp is not None:
@@ -317,6 +328,9 @@ def rebuild_country_profiles():
 
             # === POLITICAL RISK (0-100) ===
             political_risk = 0.0
+
+            if has_news:
+                political_risk += 2  # baseline: country in the news cycle
 
             # News sentiment (negative media = political instability signal)
             if n["count"] > 0:

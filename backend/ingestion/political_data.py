@@ -114,6 +114,60 @@ def _seed_leaders(db: Session):
         ("MLI", "Assimi Goita", "Transitional President (Junta)", "Military", "2021-06-07", None, "Military Junta"),
         ("BFA", "Ibrahim Traore", "Transitional President (Junta)", "Military", "2022-10-02", None, "Military Junta"),
         ("NER", "Abdourahamane Tchiani", "Head of State (Junta)", "Military", "2023-07-26", None, "Military Junta"),
+        ("SGP", "Lawrence Wong", "Prime Minister", "PAP", "2024-05-15", 65.0, "Pragmatic Technocrat"),
+        ("MYS", "Anwar Ibrahim", "Prime Minister", "PKR", "2022-11-24", 55.0, "Islamic Democrat"),
+        ("PER", "Dina Boluarte", "President", "Independent", "2022-12-07", 8.0, "Centrist Pragmatist"),
+        ("ECU", "Daniel Noboa", "President", "ADN", "2023-11-23", 60.0, "Centre-Right Populist"),
+        ("CRI", "Rodrigo Chaves", "President", "PPSD", "2022-05-08", 35.0, "Centre-Right Liberal"),
+        ("URY", "Yamandu Orsi", "President", "Frente Amplio", "2025-03-01", 55.0, "Progressive Socialist"),
+        ("BOL", "Luis Arce", "President", "MAS", "2020-11-08", 22.0, "Socialist"),
+        ("KEN", "William Ruto", "President", "UDA", "2022-09-13", 25.0, "Populist Conservative"),
+        ("GHA", "John Mahama", "President", "NDC", "2025-01-07", 55.0, "Social Democrat"),
+        ("TZA", "Samia Suluhu Hassan", "President", "CCM", "2021-03-19", 60.0, "Pragmatic Moderate"),
+        ("AGO", "Joao Lourenco", "President", "MPLA", "2017-09-26", 30.0, "Authoritarian Reformist"),
+        ("UGA", "Yoweri Museveni", "President", "NRM", "1986-01-29", 20.0, "Authoritarian Nationalist"),
+        ("MOZ", "Daniel Chapo", "President", "FRELIMO", "2025-01-15", 35.0, "Party Loyalist"),
+        ("SEN", "Bassirou Diomaye Faye", "President", "PASTEF", "2024-04-02", 65.0, "Pan-Africanist"),
+        ("LBY", "Abdul Hamid Dbeibeh", "PM (GNU)", "Independent", "2021-03-15", None, "Pragmatic Businessman"),
+        ("LBN", "Nawaf Salam", "Prime Minister", "Independent", "2025-01-13", None, "Moderate Reformist"),
+        ("CUB", "Miguel Diaz-Canel", "President", "PCC", "2018-04-19", None, "Communist"),
+        ("NIC", "Daniel Ortega", "President", "FSLN", "1985-01-10", None, "Authoritarian Socialist"),
+        ("DOM", "Luis Abinader", "President", "PRM", "2020-08-16", 55.0, "Centre-Right Liberal"),
+        ("GTM", "Bernardo Arevalo", "President", "Semilla", "2024-01-14", 42.0, "Progressive Democrat"),
+        ("HND", "Xiomara Castro", "President", "LIBRE", "2022-01-27", 30.0, "Democratic Socialist"),
+        ("JOR", "Abdullah II", "King", "None", "1999-02-07", None, "Moderate Monarchist"),
+        ("BHR", "Hamad bin Isa Al Khalifa", "King", "None", "1999-03-06", None, "Constitutional Monarchist"),
+        ("OMN", "Haitham bin Tariq", "Sultan", "None", "2020-01-11", None, "Moderate Monarchist"),
+        ("KWT", "Mishal Al-Ahmad Al-Jaber Al-Sabah", "Emir", "None", "2023-12-16", None, "Moderate Monarchist"),
+        ("MNG", "Ukhnaagiin Khurelsukh", "President", "MPP", "2021-06-25", 40.0, "Nationalist Conservative"),
+        ("KAZ", "Kassym-Jomart Tokayev", "President", "Amanat", "2019-03-20", 65.0, "Authoritarian Reformist"),
+        ("UZB", "Shavkat Mirziyoyev", "President", "UzLiDeP", "2016-12-14", 70.0, "Authoritarian Reformist"),
+        ("AZE", "Ilham Aliyev", "President", "YAP", "2003-10-31", None, "Authoritarian Dynastic"),
+        ("GEO", "Salome Zourabichvili", "President", "Independent", "2018-12-16", 30.0, "Pro-European Liberal"),
+        ("SRB", "Aleksandar Vucic", "President", "SNS", "2017-05-31", 45.0, "National Populist"),
+        ("HUN", "Viktor Orban", "Prime Minister", "Fidesz", "2010-05-29", 48.0, "Illiberal Conservative"),
+        ("ROU", "Marcel Ciolacu", "Prime Minister", "PSD", "2023-06-15", 30.0, "Social Democrat"),
+        ("BGR", "Rosen Zhelyazkov", "Prime Minister", "GERB", "2025-03-01", 25.0, "Conservative Liberal"),
+        ("CZE", "Petr Fiala", "Prime Minister", "ODS", "2021-11-28", 22.0, "Liberal Conservative"),
+        ("SVK", "Robert Fico", "Prime Minister", "SMER", "2023-10-25", 35.0, "National Populist"),
+        ("HRV", "Andrej Plenkovic", "Prime Minister", "HDZ", "2016-10-19", 38.0, "Christian Democrat"),
+        ("ALB", "Edi Rama", "Prime Minister", "PS", "2013-09-15", 32.0, "Social Democrat"),
+        ("MKD", "Hristijan Mickoski", "Prime Minister", "VMRO-DPMNE", "2024-06-23", 42.0, "National Conservative"),
+        ("MNE", "Milojko Spajic", "Prime Minister", "PES", "2023-10-31", 35.0, "Reform Liberal"),
+        ("BIH", "Borjana Kristo", "Chair of CoM", "HDZ BiH", "2023-01-25", None, "Croatian Nationalist"),
+        ("LKA", "Anura Kumara Dissanayake", "President", "JVP/NPP", "2024-09-21", 55.0, "Democratic Socialist"),
+        ("BGD", "Muhammad Yunus", "Chief Adviser", "Independent", "2024-08-08", 40.0, "Social Entrepreneur"),
+        ("NPL", "KP Sharma Oli", "Prime Minister", "CPN-UML", "2024-07-15", 30.0, "Nationalist Conservative"),
+        ("FJI", "Sitiveni Rabuka", "Prime Minister", "People's Alliance", "2022-12-24", 35.0, "Nationalist Moderate"),
+        ("JAM", "Andrew Holness", "Prime Minister", "JLP", "2016-03-03", 42.0, "Conservative"),
+        ("TTO", "Stuart Young", "Prime Minister", "PNM", "2025-04-01", None, "Conservative"),
+        ("ISL", "Bjarni Benediktsson", "Prime Minister", "Independence Party", "2024-04-09", 32.0, "Conservative Liberal"),
+        ("CYP", "Nikos Christodoulides", "President", "Independent", "2023-02-28", 45.0, "Centrist"),
+        ("LVA", "Evika Silina", "Prime Minister", "New Unity", "2023-09-15", 30.0, "Liberal Conservative"),
+        ("LTU", "Gintautas Paluckas", "Prime Minister", "Social Democrats", "2024-12-11", 40.0, "Social Democrat"),
+        ("EST", "Kristen Michal", "Prime Minister", "Reform Party", "2024-07-23", 35.0, "Liberal"),
+        ("SVN", "Robert Golob", "Prime Minister", "GS", "2022-06-01", 25.0, "Green Liberal"),
+        ("LUX", "Luc Frieden", "Prime Minister", "CSV", "2023-11-17", 40.0, "Christian Democrat"),
     ]
 
     for data in leaders_data:
@@ -192,6 +246,16 @@ def _seed_business_leaders(db: Session):
         ("USA", "Lisa Su", "CEO, AMD", "AMD", "2014-10-08", None, "Engineering Pragmatist", "tech_leader"),
         ("ZAF", "Johann Rupert", "Chairman, Richemont", "Richemont", "1988-01-01", None, "Conservative Capitalist", "business"),
         ("SAU", "Yasir Al-Rumayyan", "Governor, PIF", "Public Investment Fund", "2015-09-01", None, "State Capitalist", "business"),
+        ("GBR", "Rishi Sunak", "Investor / Former PM", "Independent", "2024-07-05", None, "Fiscal Conservative", "influential"),
+        ("USA", "Bill Gates", "Co-Chair, Gates Foundation", "Gates Foundation", "2000-01-01", None, "Philanthropic Centrist", "influential"),
+        ("USA", "George Soros", "Chairman, Soros Fund Management", "Open Society", "1970-01-01", None, "Liberal Internationalist", "influential"),
+        ("USA", "Peter Thiel", "Co-Founder, Palantir", "Founders Fund", "2004-01-01", None, "Libertarian Nationalist", "influential"),
+        ("CHN", "Ren Zhengfei", "CEO, Huawei", "Huawei", "1987-09-15", None, "State-Aligned Nationalist", "tech_leader"),
+        ("KOR", "Kim Ki-nam", "Vice Chairman, Samsung Electronics", "Samsung", "2017-11-01", None, "Corporate Technocrat", "tech_leader"),
+        ("TWN", "Morris Chang", "Founder, TSMC", "TSMC", "1987-02-21", None, "Industrial Visionary", "tech_leader"),
+        ("TWN", "C.C. Wei", "CEO, TSMC", "TSMC", "2024-06-04", None, "Semiconductor Pragmatist", "tech_leader"),
+        ("RUS", "Igor Sechin", "CEO, Rosneft", "Rosneft", "2012-05-01", None, "State Oligarch", "business"),
+        ("AUS", "Gina Rinehart", "Executive Chairman, Hancock Prospecting", "Hancock Prospecting", "1992-01-01", None, "Mining Conservative", "business"),
     ]
 
     for data in business_leaders:
@@ -221,6 +285,12 @@ def _seed_military_leaders(db: Session):
         ("EGY", "Lt Gen Osama Askar", "Chief of Staff", "Egyptian Armed Forces", "2022-04-01", None, "Military Statist"),
         ("KOR", "Gen. Kim Seung-kyum", "Chairman, JCS", "ROK Armed Forces", "2023-10-01", None, "Peninsula Defense"),
         ("AUS", "Gen. Angus Campbell", "Chief of Defence Force", "ADF", "2018-07-06", None, "Indo-Pacific Realist"),
+        ("SAU", "Gen. Fayyadh bin Hamed Al-Ruwaili", "Chief of General Staff", "Saudi Armed Forces", "2018-02-26", None, "Saudi Defense Modernizer"),
+        ("IRN", "Maj Gen Mohammad Bagheri", "Chief of General Staff", "Iranian Armed Forces", "2016-06-28", None, "Revolutionary Guard Doctrine"),
+        ("POL", "Gen. Wieslaw Kukula", "Chief of General Staff", "Polish Armed Forces", "2023-01-15", None, "NATO Eastern Flank"),
+        ("ITA", "Adm. Giuseppe Cavo Dragone", "Chief of Defence Staff", "Italian Armed Forces", "2021-11-05", None, "Mediterranean Strategy"),
+        ("CAN", "Gen. Jennie Carignan", "Chief of Defence Staff", "Canadian Armed Forces", "2024-07-18", None, "Multilateral Defense"),
+        ("BRA", "Gen. Tomaz Paiva", "Army Commander", "Brazilian Army", "2023-01-02", None, "Conventional Modernizer"),
     ]
 
     for data in military_leaders:
@@ -251,6 +321,12 @@ def _seed_intelligence_leaders(db: Session):
         ("AUS", "Mike Burgess", "Director-General, ASIO", "ASIO", "2019-09-18", None, "Five Eyes Integration"),
         ("FRA", "Nicolas Lerner", "Director, DGSE", "DGSE", "2024-01-01", None, "French Sovereignty"),
         ("DEU", "Bruno Kahl", "President, BND", "BND", "2016-07-01", None, "European Intelligence"),
+        ("IND", "Ravi Sinha", "Chief, RAW", "R&AW", "2024-07-01", None, "Strategic Intelligence"),
+        ("PAK", "Lt Gen Asim Malik", "Director General, ISI", "ISI", "2024-10-01", None, "Military Intelligence"),
+        ("JPN", "Takeo Akiba", "Secretary General, NSS", "National Security Secretariat", "2022-07-01", None, "Alliance-focused"),
+        ("TUR", "Ibrahim Kalin", "Director, MIT", "MIT", "2023-06-03", None, "Neo-Ottoman Intelligence"),
+        ("SAU", "Khalid bin Ali Al Humaidan", "President, GIP", "General Intelligence Presidency", "2015-01-01", None, "Strategic Modernizer"),
+        ("KOR", "Cho Tae-yong", "Director, NIS", "National Intelligence Service", "2023-07-11", None, "Alliance Intelligence"),
     ]
 
     for data in intel_leaders:
@@ -285,6 +361,16 @@ def _seed_central_bankers(db: Session):
         ("CAN", "Tiff Macklem", "Governor, Bank of Canada", "Bank of Canada", "2020-06-03", None, "Measured Dove"),
         ("TUR", "Fatih Karahan", "Governor, TCMB", "Central Bank of Turkey", "2024-02-02", None, "Orthodox Pivot"),
         ("KOR", "Rhee Chang-yong", "Governor, BOK", "Bank of Korea", "2022-04-21", None, "Stability Focused"),
+        ("ZAF", "Lesetja Kganyago", "Governor, SARB", "South African Reserve Bank", "2014-11-09", None, "Inflation Targeting"),
+        ("IDN", "Perry Warjiyo", "Governor, Bank Indonesia", "Bank Indonesia", "2018-05-24", None, "Stability Hawk"),
+        ("MEX", "Victoria Rodriguez Ceja", "Governor, Banxico", "Banco de Mexico", "2022-01-01", None, "Moderate Dove"),
+        ("NGA", "Olayemi Cardoso", "Governor, CBN", "Central Bank of Nigeria", "2023-09-22", None, "Orthodox Reformist"),
+        ("SAU", "Ayman Al-Sayari", "Governor, SAMA", "Saudi Arabian Monetary Authority", "2023-01-01", None, "Vision 2030 Finance"),
+        ("CHE", "Martin Schlegel", "Chairman, SNB", "Swiss National Bank", "2024-10-01", None, "Negative Rate Pioneer"),
+        ("SGP", "Chia Der Jiun", "Managing Director, MAS", "Monetary Authority of Singapore", "2022-01-01", None, "Macro-Prudential"),
+        ("SWE", "Erik Thedeen", "Governor, Riksbank", "Sveriges Riksbank", "2023-01-01", None, "Cautious Hawk"),
+        ("POL", "Adam Glapinski", "President, NBP", "National Bank of Poland", "2016-06-21", None, "Political Dove"),
+        ("ISR", "Amir Yaron", "Governor, Bank of Israel", "Bank of Israel", "2018-12-24", None, "Prudent Hawk"),
     ]
 
     for data in bankers:
@@ -995,7 +1081,135 @@ def ingest_leaders_from_wikidata():
         db.close()
 
 
+def ingest_extended_leaders_from_wikidata():
+    from backend.database import init_db
+    init_db()
+    import httpx as requests
+
+    SPARQL_URL = "https://query.wikidata.org/sparql"
+    headers = {"User-Agent": "Vantage-Platform/1.0"}
+
+    CENTRAL_BANK_QUERY = """
+    SELECT DISTINCT ?countryISO ?leaderLabel ?startDate ?orgLabel
+    WHERE {
+      ?country wdt:P31 wd:Q6256 .
+      ?country wdt:P298 ?countryISO .
+      ?country wdt:P1304 ?org .
+      ?org wdt:P31/wdt:P279* wd:Q66344 .
+      ?org p:P488 ?stmt .
+      ?stmt ps:P488 ?leader .
+      FILTER NOT EXISTS { ?stmt pq:P582 ?endDate }
+      OPTIONAL { ?stmt pq:P580 ?startDate . }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en" . }
+    }
+    ORDER BY ?countryISO
+    """
+
+
+    db = SessionLocal()
+    try:
+        from backend.models.political import PoliticalLeader
+        from backend.models.countries import Country
+        import unicodedata
+
+        valid_codes = {c.code for c in db.query(Country).all()}
+        added = 0
+
+        queries = [
+            ("central_bank", CENTRAL_BANK_QUERY, "central_bank", "Central Bank Governor"),
+        ]
+
+        for query_label, query, category, default_title in queries:
+            try:
+                resp = requests.get(
+                    SPARQL_URL,
+                    params={"query": query, "format": "json"},
+                    headers=headers,
+                    timeout=60,
+                )
+                if resp.status_code != 200:
+                    logger.warning(f"Wikidata {query_label} returned {resp.status_code}")
+                    continue
+                results = resp.json().get("results", {}).get("bindings", [])
+                logger.info(f"Wikidata {query_label}: {len(results)} entries")
+            except Exception as e:
+                logger.error(f"Wikidata {query_label} request failed: {e}")
+                continue
+
+            for row in results:
+                iso3 = row.get("countryISO", {}).get("value", "")
+                if iso3 not in valid_codes:
+                    continue
+                raw_name = row.get("leaderLabel", {}).get("value", "")
+                if not raw_name or raw_name.startswith("Q"):
+                    continue
+                name = _clean_leader_name(raw_name)
+                if not name or name in WIKIDATA_NAME_BLOCKLIST:
+                    continue
+
+                title = default_title
+                if query_label == "central_bank":
+                    org_name = row.get("orgLabel", {}).get("value", "")
+                    if org_name and not org_name.startswith("Q"):
+                        title = f"Governor, {org_name}"
+                elif query_label in ("defense", "foreign_affairs"):
+                    pos_name = row.get("posLabel", {}).get("value", "")
+                    if pos_name and not pos_name.startswith("Q"):
+                        title = pos_name
+
+                start_str = row.get("startDate", {}).get("value", "")
+                start_date = None
+                if start_str:
+                    try:
+                        start_date = datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+                    except (ValueError, TypeError):
+                        pass
+
+                name_norm = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+                existing = db.query(PoliticalLeader).filter(
+                    PoliticalLeader.name == name,
+                    PoliticalLeader.is_current == True,
+                ).first()
+                if not existing:
+                    existing = db.query(PoliticalLeader).filter(
+                        PoliticalLeader.country_code == iso3,
+                        PoliticalLeader.category == category,
+                        PoliticalLeader.is_current == True,
+                    ).all()
+                    for ex in existing:
+                        ex_norm = unicodedata.normalize("NFKD", ex.name).encode("ascii", "ignore").decode()
+                        if _names_are_similar(name, ex.name) or ex_norm.lower() == name_norm.lower():
+                            existing = ex
+                            break
+                    else:
+                        existing = None
+
+                if not existing:
+                    leader = PoliticalLeader(
+                        country_code=iso3,
+                        name=name,
+                        title=title,
+                        party="Independent",
+                        in_office_since=start_date or datetime.now(timezone.utc),
+                        ideology="Unknown",
+                        is_current=True,
+                        category=category,
+                    )
+                    db.add(leader)
+                    added += 1
+
+        db.commit()
+        logger.info(f"Extended Wikidata ingestion: {added} new leaders added (central bank, defense, foreign affairs)")
+
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Extended Wikidata ingestion error: {e}")
+    finally:
+        db.close()
+
+
 async def run_political_ingestion():
     seed_political_data()
     ingest_leaders_from_wikidata()
+    ingest_extended_leaders_from_wikidata()
     update_political_data_from_news()

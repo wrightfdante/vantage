@@ -12,6 +12,8 @@ import json
 from sqlalchemy import text
 from backend.database import init_db
 from backend.api.routes import router
+from backend.api.auth import router as auth_router, _ensure_default_admin
+from backend.api.settings_routes import router as settings_router
 from backend.ingestion.scheduler import create_scheduler, run_initial_ingestion
 
 logging.basicConfig(
@@ -56,6 +58,11 @@ async def lifespan(app: FastAPI):
 
     init_db()
     logger.info("Database initialised")
+
+    from backend.database import SessionLocal
+    db = SessionLocal()
+    _ensure_default_admin(db)
+    db.close()
 
     # Start autonomous scheduler
     scheduler = create_scheduler()
@@ -117,6 +124,8 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(auth_router)
+app.include_router(settings_router)
 
 
 @app.get("/health")

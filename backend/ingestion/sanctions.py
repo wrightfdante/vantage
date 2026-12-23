@@ -67,22 +67,81 @@ def _build_iso_map(db: Session) -> dict:
     return _ISO2_TO_ISO3
 
 
+_SANCTIONS_NAME_TO_ISO3: dict[str, str] = {
+    "AFGHANISTAN": "AFG", "ALBANIA": "ALB", "ALGERIA": "DZA", "ANGOLA": "AGO",
+    "ARGENTINA": "ARG", "ARMENIA": "ARM", "AUSTRALIA": "AUS", "AUSTRIA": "AUT",
+    "AZERBAIJAN": "AZE", "BAHRAIN": "BHR", "BANGLADESH": "BGD", "BELARUS": "BLR",
+    "BELGIUM": "BEL", "BENIN": "BEN", "BOLIVIA": "BOL", "BOSNIA AND HERZEGOVINA": "BIH",
+    "BRAZIL": "BRA", "BRUNEI": "BRN", "BULGARIA": "BGR", "BURKINA FASO": "BFA",
+    "BURMA": "MMR", "MYANMAR": "MMR", "BURUNDI": "BDI", "CAMBODIA": "KHM",
+    "CAMEROON": "CMR", "CANADA": "CAN", "CENTRAL AFRICAN REPUBLIC": "CAF",
+    "CHAD": "TCD", "CHILE": "CHL", "CHINA": "CHN", "COLOMBIA": "COL",
+    "COMOROS": "COM", "CONGO, DEMOCRATIC REPUBLIC OF THE": "COD",
+    "DEMOCRATIC REPUBLIC OF THE CONGO": "COD", "CONGO, REPUBLIC OF THE": "COG",
+    "COSTA RICA": "CRI", "CROATIA": "HRV", "CUBA": "CUB", "CYPRUS": "CYP",
+    "CZECH REPUBLIC": "CZE", "CZECHIA": "CZE", "DENMARK": "DNK", "DJIBOUTI": "DJI",
+    "DOMINICAN REPUBLIC": "DOM", "ECUADOR": "ECU", "EGYPT": "EGY",
+    "EL SALVADOR": "SLV", "ERITREA": "ERI", "ESTONIA": "EST", "ETHIOPIA": "ETH",
+    "FIJI": "FJI", "FINLAND": "FIN", "FRANCE": "FRA", "GABON": "GAB",
+    "GAMBIA": "GMB", "GEORGIA": "GEO", "GERMANY": "DEU", "GHANA": "GHA",
+    "GREECE": "GRC", "GUATEMALA": "GTM", "GUINEA": "GIN", "GUINEA-BISSAU": "GNB",
+    "HAITI": "HTI", "HONDURAS": "HND", "HONG KONG": "HKG", "HUNGARY": "HUN",
+    "INDIA": "IND", "INDONESIA": "IDN", "IRAN": "IRN",
+    "IRAN, ISLAMIC REPUBLIC OF": "IRN", "IRAQ": "IRQ", "IRELAND": "IRL",
+    "ISRAEL": "ISR", "ITALY": "ITA", "IVORY COAST": "CIV", "JAMAICA": "JAM",
+    "JAPAN": "JPN", "JORDAN": "JOR", "KAZAKHSTAN": "KAZ", "KENYA": "KEN",
+    "KOREA, DEMOCRATIC PEOPLE'S REPUBLIC OF": "PRK", "NORTH KOREA": "PRK",
+    "KOREA, REPUBLIC OF": "KOR", "SOUTH KOREA": "KOR", "KOSOVO": "XKX",
+    "KUWAIT": "KWT", "KYRGYZSTAN": "KGZ", "LAOS": "LAO", "LATVIA": "LVA",
+    "LEBANON": "LBN", "LIBERIA": "LBR", "LIBYA": "LBY", "LITHUANIA": "LTU",
+    "LUXEMBOURG": "LUX", "MACAU": "MAC", "MACAO": "MAC", "MADAGASCAR": "MDG",
+    "MALAWI": "MWI", "MALAYSIA": "MYS", "MALDIVES": "MDV", "MALI": "MLI",
+    "MALTA": "MLT", "MAURITANIA": "MRT", "MAURITIUS": "MUS", "MEXICO": "MEX",
+    "MOLDOVA": "MDA", "MONGOLIA": "MNG", "MONTENEGRO": "MNE", "MOROCCO": "MAR",
+    "MOZAMBIQUE": "MOZ", "NAMIBIA": "NAM", "NEPAL": "NPL", "NETHERLANDS": "NLD",
+    "NEW ZEALAND": "NZL", "NICARAGUA": "NIC", "NIGER": "NER", "NIGERIA": "NGA",
+    "NORTH MACEDONIA": "MKD", "MACEDONIA": "MKD", "NORWAY": "NOR", "OMAN": "OMN",
+    "PAKISTAN": "PAK", "PALESTINE": "PSE", "PANAMA": "PAN", "PARAGUAY": "PRY",
+    "PERU": "PER", "PHILIPPINES": "PHL", "POLAND": "POL", "PORTUGAL": "PRT",
+    "QATAR": "QAT", "ROMANIA": "ROU", "RUSSIA": "RUS", "RUSSIAN FEDERATION": "RUS",
+    "RWANDA": "RWA", "SAUDI ARABIA": "SAU", "SENEGAL": "SEN", "SERBIA": "SRB",
+    "SIERRA LEONE": "SLE", "SINGAPORE": "SGP", "SLOVAKIA": "SVK", "SLOVENIA": "SVN",
+    "SOMALIA": "SOM", "SOUTH AFRICA": "ZAF", "SOUTH SUDAN": "SSD", "SPAIN": "ESP",
+    "SRI LANKA": "LKA", "SUDAN": "SDN", "SURINAME": "SUR", "SWEDEN": "SWE",
+    "SWITZERLAND": "CHE", "SYRIA": "SYR", "SYRIAN ARAB REPUBLIC": "SYR",
+    "TAIWAN": "TWN", "TAJIKISTAN": "TJK", "TANZANIA": "TZA", "THAILAND": "THA",
+    "TOGO": "TGO", "TRINIDAD AND TOBAGO": "TTO", "TUNISIA": "TUN", "TURKEY": "TUR",
+    "TURKMENISTAN": "TKM", "UGANDA": "UGA", "UKRAINE": "UKR",
+    "UNITED ARAB EMIRATES": "ARE", "UNITED KINGDOM": "GBR",
+    "UNITED STATES": "USA", "URUGUAY": "URY", "UZBEKISTAN": "UZB",
+    "VENEZUELA": "VEN", "VIET NAM": "VNM", "VIETNAM": "VNM", "YEMEN": "YEM",
+    "ZAMBIA": "ZMB", "ZIMBABWE": "ZWE",
+    "COTE D'IVOIRE": "CIV", "TIMOR-LESTE": "TLS",
+}
+
+
 def _resolve_country(raw_code: str, db: Session, valid_codes: set) -> str | None:
-    """Resolve a country code (ISO2 or ISO3) to a valid ISO3 in the DB, or None."""
+    """Resolve a country code (ISO2, ISO3, or name) to a valid ISO3 in the DB, or None."""
     if not raw_code:
         return None
-    raw_code = raw_code.strip().upper()
+    cleaned = raw_code.strip()
+    upper = cleaned.upper()
 
     # Try direct ISO3 match
-    if len(raw_code) == 3 and raw_code in valid_codes:
-        return raw_code
+    if len(upper) == 3 and upper in valid_codes:
+        return upper
 
     # Try ISO2 -> ISO3
-    if len(raw_code) == 2:
+    if len(upper) == 2:
         iso_map = _build_iso_map(db)
-        iso3 = iso_map.get(raw_code)
+        iso3 = iso_map.get(upper)
         if iso3 and iso3 in valid_codes:
             return iso3
+
+    # Try full country name
+    resolved = _SANCTIONS_NAME_TO_ISO3.get(upper)
+    if resolved and resolved in valid_codes:
+        return resolved
 
     return None
 
@@ -216,9 +275,10 @@ async def _ingest_ofac_sdn_xml() -> int:
                 for addr in address_list.iter(f"{ns}address"):
                     country_elem = addr.find(f"{ns}country")
                     if country_elem is not None and country_elem.text:
-                        # OFAC uses full country names, not codes — try to resolve
-                        # For now, skip country resolution from names (would need a name->code map)
-                        pass
+                        raw_name = country_elem.text.strip()
+                        resolved = _resolve_country(raw_name, db, valid_codes)
+                        if resolved:
+                            country_code = resolved
                     city = _text(addr, f"{ns}city") or ""
                     if city:
                         addresses.append(city)

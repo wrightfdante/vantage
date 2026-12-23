@@ -93,14 +93,15 @@ def create_scheduler() -> AsyncIOScheduler:
         max_instances=1,
     )
 
-    # Google News continuous search — every hour (high-volume query-based ingestion)
+    # Google News continuous search — every 30 minutes (high-volume query-based ingestion)
     scheduler.add_job(
         _run_google_news_continuous,
-        trigger=IntervalTrigger(seconds=3600),
+        trigger=IntervalTrigger(seconds=1800),
         id="google_news_continuous",
         name="Google News Continuous Search",
         max_instances=1,
     )
+
 
     # News NLP processing — every 30 minutes (after news ingestion)
     scheduler.add_job(
@@ -135,6 +136,15 @@ def create_scheduler() -> AsyncIOScheduler:
         trigger=IntervalTrigger(seconds=settings.conflict_interval),
         id="conflict_ingestion",
         name="Conflict Data Ingestion",
+        max_instances=1,
+    )
+
+    # Refresh seed conflict events — daily (keeps 30-day window fresh)
+    scheduler.add_job(
+        _run_seed_refresh,
+        trigger=IntervalTrigger(seconds=86400),
+        id="seed_conflict_refresh",
+        name="Seed Conflict Event Refresh",
         max_instances=1,
     )
 
@@ -234,6 +244,15 @@ def create_scheduler() -> AsyncIOScheduler:
         trigger=IntervalTrigger(seconds=86400),
         id="entity_enrichment",
         name="Entity Enrichment via Wikidata",
+        max_instances=1,
+    )
+
+    # CVSS score enrichment — every 6 hours (NVD rate limited)
+    scheduler.add_job(
+        _run_cvss_enrichment,
+        trigger=IntervalTrigger(seconds=21600),
+        id="cvss_enrichment",
+        name="CVSS Score Enrichment via NVD",
         max_instances=1,
     )
 
@@ -381,6 +400,16 @@ async def _run_conflict():
         logger.error(f"Conflict ingestion failed: {e}")
 
 
+async def _run_seed_refresh():
+    import asyncio
+    from backend.ingestion.seed_conflict_events import refresh_seed_events
+    try:
+        await asyncio.to_thread(refresh_seed_events)
+        logger.info("Seed conflict events refreshed")
+    except Exception as e:
+        logger.error(f"Seed conflict refresh failed: {e}")
+
+
 async def _run_sanctions():
     from backend.ingestion.sanctions import run_sanctions_ingestion
     try:
@@ -411,6 +440,16 @@ async def _run_google_news_continuous():
         await run_google_news_continuous()
     except Exception as e:
         logger.error(f"Google News continuous ingestion failed: {e}")
+
+
+
+
+async def _run_cvss_enrichment():
+    from backend.ingestion.cyber_feeds import enrich_cvss_scores
+    try:
+        await enrich_cvss_scores()
+    except Exception as e:
+        logger.error(f"CVSS enrichment failed: {e}")
 
 
 async def _run_entity_extraction():
@@ -455,6 +494,26 @@ async def _run_policy_extraction():
         logger.error(f"Policy extraction failed: {e}")
 
 
+async def _run_historical_backfill():
+    from backend.ingestion.news_pipeline import run_historical_backfill
+    try:
+        logger.info("Starting historical news backfill (12 months)")
+        results = await run_historical_backfill(months=12)
+        logger.info(f"Historical backfill complete: {results.get('total_new', 0)} new articles")
+    except Exception as e:
+        logger.error(f"Historical backfill failed: {e}")
+
+
+async def _run_gdelt_backfill():
+    from backend.ingestion.gdelt import backfill_gdelt
+    try:
+        logger.info("Starting GDELT historical backfill (30 days)")
+        total = await backfill_gdelt(days=30, samples_per_day=2)
+        logger.info(f"GDELT backfill complete: {total} events")
+    except Exception as e:
+        logger.error(f"GDELT backfill failed: {e}")
+
+
 async def run_initial_ingestion():
     """Bootstrap the platform on first start.
 
@@ -472,6 +531,8 @@ async def run_initial_ingestion():
     seed_diplomatic_alignments()
     from backend.ingestion.conflict_data import seed_conflict_zones
     seed_conflict_zones()
+    from backend.ingestion.seed_conflict_events import seed_events
+    seed_events()
     from backend.ingestion.political_data import seed_political_data
     seed_political_data()
     logger.info("Phase 1 complete: reference data seeded")
@@ -491,9 +552,14 @@ async def run_initial_ingestion():
         _run_social_media(),
         _run_cyber(),
         _run_cisa_kev(),
+        _run_trade(),
         return_exceptions=True,
     )
     logger.info("Phase 2 complete: all data sources ingested")
+
+    # Phase 2b: Historical backfills (run in background, don't block startup)
+    asyncio.create_task(_run_historical_backfill())
+    asyncio.create_task(_run_gdelt_backfill())
 
     # Phase 3: Quick analysis pass (NLP is deferred to the scheduler)
     await asyncio.gather(

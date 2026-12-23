@@ -1,16 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Circle, Marker } from 'react-leaflet'
+import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip as RTooltip, ResponsiveContainer, AreaChart, Area, CartesianGrid } from 'recharts'
 import { fmtNum } from '../utils'
 
 const TILE_LAYERS = {
-  dark:      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', label: 'Dark', invert: true },
-  osm:       { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', label: 'Street', invert: false },
-  humanitarian: { url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', label: 'Humanitarian', invert: false },
-  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', label: 'Satellite', invert: false },
-  terrain:   { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', label: 'Terrain', invert: false },
+  street:    { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', label: 'Street', sub: false },
+  topo:      { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', label: 'Topo', sub: false },
+  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', label: 'Satellite', sub: false, dark: true },
+  gray:      { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', label: 'Gray', sub: false },
+  humanitarian: { url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', label: 'Humanitarian', sub: true },
 }
 
 function MapController({ flyTo }) {
@@ -19,6 +20,48 @@ function MapController({ flyTo }) {
     if (flyTo) map.flyTo(flyTo.center, flyTo.zoom || 7, { duration: 1.2 })
   }, [flyTo, map])
   return null
+}
+
+function MapZoomTracker({ onZoom }) {
+  const map = useMap()
+  useEffect(() => {
+    const handler = () => onZoom(map.getZoom())
+    map.on('zoomend', handler)
+    onZoom(map.getZoom())
+    return () => map.off('zoomend', handler)
+  }, [map, onZoom])
+  return null
+}
+
+const EVENT_SYMBOLS = {
+  battle: '\u2694',
+  explosion_remote_violence: '\uD83D\uDCA5',
+  violence_against_civilians: '\u26A0',
+  protest: '\u270A',
+  riot: '\uD83D\uDD25',
+  strategic_development: '\uD83D\uDCCC',
+}
+
+function createEventIcon(ev, zoom) {
+  const color = EVENT_TYPE_COLORS[ev.type] || '#718096'
+  const city = normalizeLocation(ev.location)?.split(',')[0]?.trim() || ''
+  const symbol = EVENT_SYMBOLS[ev.type] || '\u25CF'
+  const fat = ev.fatalities || 0
+  const size = fat > 50 ? 14 : fat > 10 ? 11 : 8
+  const glow = fat > 10 ? 8 : 4
+  const showLabel = zoom >= 5
+
+  const html = `<div style="display:flex;align-items:center;gap:5px;white-space:nowrap;">
+    <div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:1.5px solid rgba(255,255,255,0.6);box-shadow:0 0 ${glow}px ${color};flex-shrink:0;"></div>
+    ${showLabel && city ? `<span style="font-size:10px;font-weight:600;color:#1a202c;text-shadow:0 0 3px rgba(255,255,255,0.9),0 0 6px rgba(255,255,255,0.7);white-space:nowrap;pointer-events:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;font-family:Inter,sans-serif;letter-spacing:0.2px;">${symbol} ${city}</span>` : ''}
+  </div>`
+
+  return L.divIcon({
+    className: '',
+    html,
+    iconSize: showLabel ? [200, size + 6] : [size + 6, size + 6],
+    iconAnchor: [(size + 6) / 2, (size + 6) / 2],
+  })
 }
 
 const CONFLICT_COORDS = {
@@ -263,6 +306,39 @@ const EVENT_TYPE_LABELS = {
   strategic_development: 'Strategic Dev.',
 }
 
+/* ---------- location normalizer ---------- */
+const LOCATION_FIXES = {
+  "Dnipropetrovs'ka Oblast'": 'Dnipropetrovsk Oblast',
+  "L'vivs'ka Oblast'": 'Lviv Oblast',
+  "Cherkas'ka Oblast'": 'Cherkasy Oblast',
+  "Poltavs'ka Oblast'": 'Poltava Oblast',
+  "Kyyivs'ka Oblast'": 'Kyiv Oblast',
+  "Kyyiv, Misto": 'Kyiv',
+  "Odes'ka Oblast": 'Odesa Oblast',
+  "Kaliningradskaya Oblast'": 'Kaliningrad Oblast',
+  "Samarskaya Oblast'": 'Samara Oblast',
+  "Tverskaya Oblast'": 'Tver Oblast',
+  "Kabol": 'Kabul Province',
+  "Moskva": 'Moscow',
+}
+
+function normalizeLocation(loc) {
+  if (!loc) return loc
+  let s = loc
+  for (const [pattern, replacement] of Object.entries(LOCATION_FIXES)) {
+    s = s.replaceAll(pattern, replacement)
+  }
+  s = s.replace(/'([a-z])/g, '$1')
+  s = s.replace(/'$/g, '')
+  s = s.replace(/, Republic Of$/i, '')
+  s = s.replace(/ \(general\)/gi, '')
+  s = s.replace(/, Misto/gi, '')
+  s = s.replace(/ {2,}/g, ' ')
+  s = s.replace(/,\s*,/g, ',')
+  s = s.replace(/,\s*$/g, '')
+  return s.trim()
+}
+
 /* ---------- helpers ---------- */
 
 const GENERIC_ACTORS = new Set([
@@ -285,6 +361,16 @@ const GENERIC_ACTORS = new Set([
   'TRIBE', 'TRIBAL', 'MILITIA', 'GANG', 'BANDIT', 'BANDITS', 'PIRATE', 'PIRATES',
   'AUTHORITIES', 'ADMINISTRATION', 'REGIME', 'JUNTA', 'COUNCIL', 'COMMITTEE',
   'COALITION', 'ALLIANCE', 'FRONT', 'MOVEMENT', 'ASSEMBLY', 'PARLIAMENT',
+  'THE UN', 'THE EU', 'THE DRC', 'NATO', 'AIR FORCE', 'NAVY', 'ARMY',
+  'FIGHTER JET', 'HEALTH MINIST', 'TARA', 'JOE BIDEN', 'DONALD TRUMP',
+  'VLADIMIR PUTIN', 'XI JINPING', 'VOLODYMYR ZELENSKY', 'BENJAMIN NETANYAHU',
+  'PRIME MINISTER', 'FOREIGN MINISTER', 'DEFENSE MINISTER', 'SECRETARY',
+  'AMBASSADOR', 'ENVOY', 'NEGOTIATOR', 'ANALYST', 'EXPERT', 'ADVISOR',
+  'SUPREME LEADER', 'AYATOLLAH', 'KING', 'QUEEN', 'PRINCE', 'PRINCESS',
+  'CHANCELLOR', 'CHIEF', 'DIRECTOR', 'GENERAL', 'ADMIRAL', 'COLONEL',
+  'CAPTAIN', 'LIEUTENANT', 'SERGEANT', 'CORPORAL', 'PRIVATE',
+  'CONGRESSMAN', 'CONGRESSWOMAN', 'REPRESENTATIVE', 'DELEGATE',
+  'UN', 'EU', 'DRC', 'AFGHAN', 'CONGO',
 ])
 
 const COUNTRY_NAMES = new Set([
@@ -413,7 +499,7 @@ const formatDate = d => {
 
 const formatDateShort = d => {
   if (!d) return '-'
-  try { return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+  try { return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }) }
   catch { return d }
 }
 
@@ -475,7 +561,7 @@ if (typeof document !== 'undefined' && !document.getElementById(PULSE_STYLE_ID))
     }
     .leaflet-popup-tip { box-shadow: none !important; }
     .leaflet-container { font-family: 'Inter', sans-serif !important; }
-    .leaflet-control-attribution { font-size: 9px !important; opacity: 0.5 !important; }
+    .leaflet-control-attribution { font-size: 9px !important; opacity: 0.3 !important; }
     .leaflet-tile-dark { filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(1.2) saturate(0.3); }
   `
   document.head.appendChild(style)
@@ -609,7 +695,8 @@ export default function ConflictsPage() {
   const [eventsVisible, setEventsVisible] = useState(true)
   const [allEvents, setAllEvents] = useState([])
   const [allEventsLoading, setAllEventsLoading] = useState(false)
-  const [tileLayer, setTileLayer] = useState('osm')
+  const [tileLayer, setTileLayer] = useState('street')
+  const [mapZoom, setMapZoom] = useState(3)
   const [daysBack, setDaysBack] = useState(30)
   const [activeEventTypes, setActiveEventTypes] = useState(new Set(Object.keys(EVENT_TYPE_COLORS)))
   const [flyTo, setFlyTo] = useState(null)
@@ -731,6 +818,7 @@ export default function ConflictsPage() {
             display: 'flex', alignItems: 'center', gap: '8px',
             padding: '5px 12px', background: '#f7fafc', borderBottom: '1px solid #e2e8f0',
             fontSize: '10px', flexShrink: 0, flexWrap: 'wrap',
+            position: 'relative', zIndex: 1000,
           }}>
             <span style={{ color: '#e53e3e', fontWeight: '700', letterSpacing: '1px', textTransform: 'uppercase', fontSize: '9px' }}>LIVE MAP</span>
             <span style={{ width: '1px', height: '14px', background: '#e2e8f0' }} />
@@ -819,11 +907,12 @@ export default function ConflictsPage() {
                 </div>
                 {sortedFeedEvents.map((ev, i) => {
                   const evColor = EVENT_TYPE_COLORS[ev.type] || '#718096'
+                  const city = normalizeLocation(ev.location)?.split(',')[0]?.trim()
                   return (
                     <div key={`feed-${ev.id}-${i}`}
                       style={{
                         padding: '7px 12px', borderBottom: '1px solid #edf2f7', cursor: 'pointer',
-                        transition: 'background 0.1s',
+                        transition: 'background 0.1s', borderLeft: `3px solid ${evColor}`,
                       }}
                       onClick={() => {
                         if (ev.lat != null && ev.lon != null) setFlyTo({ center: [ev.lat, ev.lon], zoom: 10, _ts: Date.now() })
@@ -840,14 +929,9 @@ export default function ConflictsPage() {
                           {formatDateShort(ev.date)}
                         </span>
                       </div>
-                      <div style={{ fontSize: '11px', color: '#2d3748', lineHeight: '1.3', marginBottom: '2px' }}>
-                        {ev.actor1 && <span style={{ fontWeight: '600' }}>{ev.actor1}</span>}
-                        {ev.actor1 && ev.actor2 && <span style={{ color: '#a0aec0' }}> vs </span>}
-                        {ev.actor2 && <span style={{ fontWeight: '600' }}>{ev.actor2}</span>}
+                      <div style={{ fontSize: '11px', color: '#2d3748', lineHeight: '1.3', marginBottom: '2px', fontWeight: '600' }}>
+                        {city || normalizeLocation(ev.location) || ev._conflictName}
                       </div>
-                      {ev.location && (
-                        <div style={{ fontSize: '10px', color: '#718096' }}>{ev.location}</div>
-                      )}
                       <div style={{ display: 'flex', gap: '8px', marginTop: '2px' }}>
                         {ev.fatalities > 0 && (
                           <span style={{ fontSize: '9px', color: '#e53e3e', fontFamily: "'JetBrains Mono', monospace", fontWeight: '600' }}>
@@ -869,64 +953,71 @@ export default function ConflictsPage() {
                 zoom={3}
                 minZoom={2}
                 maxZoom={18}
-                style={{ height: '100%', width: '100%', background: TILE_LAYERS[tileLayer].invert ? '#1a1a2e' : '#e8e8e8' }}
+                style={{ height: '100%', width: '100%', background: TILE_LAYERS[tileLayer].dark ? '#1a1a2e' : '#e8e8e8' }}
                 zoomControl={false}
               >
                 <TileLayer
                   key={tileLayer}
                   url={TILE_LAYERS[tileLayer].url}
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
-                  className={TILE_LAYERS[tileLayer].invert ? 'leaflet-tile-dark' : ''}
+                  {...(TILE_LAYERS[tileLayer].sub ? { subdomains: 'abc' } : {})}
+                  attribution='&copy; Esri, OpenStreetMap contributors'
                 />
                 <MapController flyTo={flyTo} />
+                <MapZoomTracker onZoom={setMapZoom} />
 
-                {/* conflict zone markers — large pulsing circles */}
+                {/* per-event area glow — overlapping circles build up density in active regions */}
+                {eventsVisible && filteredMapEvents.map((ev, idx) => {
+                  const evColor = EVENT_TYPE_COLORS[ev.type] || '#718096'
+                  const fat = ev.fatalities || 0
+                  const glowRadius = fat > 50 ? 40000 : fat > 10 ? 30000 : 20000
+                  return (
+                    <Circle
+                      key={`glow-${idx}-${ev.id}`}
+                      center={[ev.lat, ev.lon]}
+                      radius={glowRadius}
+                      pathOptions={{ stroke: false, fillColor: evColor, fillOpacity: 0.07 }}
+                    />
+                  )
+                })}
+
+                {/* conflict zone center markers — clickable for sidebar */}
                 {filtered.map(conflict => {
                   const coords = getConflictCoords(conflict)
                   if (!coords) return null
                   const tColor = typeColors[conflict.type] || '#4a5568'
-                  const isActive = conflict.status === 'active_combat'
                   const isSelected = selectedId === conflict.id
                   return (
-                    <React.Fragment key={`zone-${conflict.id}`}>
-                      {isActive && (
-                        <CircleMarker
-                          center={[coords[1], coords[0]]}
-                          radius={20}
-                          pathOptions={{ color: tColor, weight: 1.5, fillColor: tColor, fillOpacity: 0.08, dashArray: '4 4' }}
-                        />
-                      )}
-                      <CircleMarker
-                        center={[coords[1], coords[0]]}
-                        radius={isSelected ? 10 : 8}
-                        pathOptions={{
-                          color: isSelected ? '#fff' : tColor,
-                          weight: isSelected ? 2.5 : 1.5,
-                          fillColor: tColor,
-                          fillOpacity: 0.7,
-                        }}
-                        eventHandlers={{ click: () => zoomToConflict(conflict) }}
-                      >
-                        <Popup>
-                          <div style={{ minWidth: '200px', fontFamily: "'Inter', sans-serif" }}>
-                            <div style={{ fontSize: '14px', fontWeight: '700', color: '#1a202c', marginBottom: '6px' }}>{conflict.name}</div>
-                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexWrap: 'wrap' }}>
-                              <span style={{ ...s.statusBadge, background: (statusColors[conflict.status] || {}).bg, color: (statusColors[conflict.status] || {}).fg }}>{typeLabel(conflict.status)}</span>
-                              <span style={{ ...s.typeBadge, color: tColor }}>{typeLabel(conflict.type)}</span>
-                            </div>
-                            <div style={{ display: 'flex', gap: '12px', fontSize: '11px', marginBottom: '4px' }}>
-                              <span>Fatalities: <strong style={{ color: fatalityColor(conflict.fatalities || 0) }}>{fmtNum(conflict.fatalities)}</strong></span>
-                              <span>Displaced: <strong style={{ color: '#dd6b20' }}>{fmtNum(conflict.displaced)}</strong></span>
-                            </div>
-                            {conflict.description && (
-                              <div style={{ fontSize: '11px', color: '#4a5568', lineHeight: '1.4', marginTop: '4px' }}>
-                                {conflict.description.length > 200 ? conflict.description.slice(0, 200) + '...' : conflict.description}
-                              </div>
-                            )}
+                    <CircleMarker
+                      key={`zone-${conflict.id}`}
+                      center={[coords[1], coords[0]]}
+                      radius={isSelected ? 10 : 7}
+                      pathOptions={{
+                        color: isSelected ? '#fff' : tColor,
+                        weight: isSelected ? 2.5 : 1.5,
+                        fillColor: tColor,
+                        fillOpacity: 0.8,
+                      }}
+                      eventHandlers={{ click: () => zoomToConflict(conflict) }}
+                    >
+                      <Popup>
+                        <div style={{ minWidth: '220px', fontFamily: "'Inter', sans-serif" }}>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#1a202c', marginBottom: '6px' }}>{conflict.name}</div>
+                          <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ ...s.statusBadge, background: (statusColors[conflict.status] || {}).bg, color: (statusColors[conflict.status] || {}).fg }}>{typeLabel(conflict.status)}</span>
+                            <span style={{ ...s.typeBadge, color: tColor }}>{typeLabel(conflict.type)}</span>
                           </div>
-                        </Popup>
-                      </CircleMarker>
-                    </React.Fragment>
+                          <div style={{ display: 'flex', gap: '12px', fontSize: '11px', marginBottom: '4px' }}>
+                            <span>Fatalities: <strong style={{ color: fatalityColor(conflict.fatalities || 0) }}>{fmtNum(conflict.fatalities)}</strong></span>
+                            <span>Displaced: <strong style={{ color: '#dd6b20' }}>{fmtNum(conflict.displaced)}</strong></span>
+                          </div>
+                          {conflict.description && (
+                            <div style={{ fontSize: '11px', color: '#4a5568', lineHeight: '1.4', marginTop: '4px' }}>
+                              {conflict.description.length > 200 ? conflict.description.slice(0, 200) + '...' : conflict.description}
+                            </div>
+                          )}
+                        </div>
+                      </Popup>
+                    </CircleMarker>
                   )
                 })}
 
@@ -934,21 +1025,14 @@ export default function ConflictsPage() {
                 {eventsVisible && filteredMapEvents.map((ev, idx) => {
                   const evColor = EVENT_TYPE_COLORS[ev.type] || '#718096'
                   const fat = ev.fatalities || 0
-                  const r = fat > 50 ? 7 : fat > 10 ? 5 : fat > 0 ? 4 : 3
                   return (
-                    <CircleMarker
+                    <Marker
                       key={`ev-${idx}-${ev.id}`}
-                      center={[ev.lat, ev.lon]}
-                      radius={r}
-                      pathOptions={{
-                        color: evColor,
-                        weight: 1,
-                        fillColor: evColor,
-                        fillOpacity: 0.65,
-                      }}
+                      position={[ev.lat, ev.lon]}
+                      icon={createEventIcon(ev, mapZoom)}
                     >
                       <Popup>
-                        <div style={{ minWidth: '180px', fontFamily: "'Inter', sans-serif" }}>
+                        <div style={{ minWidth: '200px', fontFamily: "'Inter', sans-serif" }}>
                           <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '4px' }}>
                             <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: evColor }} />
                             <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a202c', textTransform: 'uppercase' }}>
@@ -956,18 +1040,12 @@ export default function ConflictsPage() {
                             </span>
                           </div>
                           {ev.date && <div style={{ fontSize: '11px', color: '#718096', fontFamily: "'JetBrains Mono', monospace", marginBottom: '3px' }}>{formatDateTime(ev.date)}</div>}
-                          {ev.location && <div style={{ fontSize: '12px', color: '#4a5568', marginBottom: '3px' }}>{ev.location}</div>}
-                          <div style={{ fontSize: '12px', color: '#1a202c', marginBottom: '3px' }}>
-                            {ev.actor1 && <span style={{ fontWeight: '600' }}>{ev.actor1}</span>}
-                            {ev.actor1 && ev.actor2 && <span style={{ color: '#718096' }}> vs </span>}
-                            {ev.actor2 && <span style={{ fontWeight: '600' }}>{ev.actor2}</span>}
-                          </div>
+                          {ev.location && <div style={{ fontSize: '12px', color: '#4a5568', marginBottom: '3px' }}>{normalizeLocation(ev.location)}</div>}
                           {fat > 0 && <div style={{ fontSize: '11px', color: '#c53030', fontWeight: '600' }}>{fat} fatalities</div>}
-                          {ev.notes && <div style={{ fontSize: '10px', color: '#718096', marginTop: '3px', lineHeight: '1.3' }}>{ev.notes.length > 150 ? ev.notes.slice(0, 150) + '...' : ev.notes}</div>}
                           <div style={{ fontSize: '9px', color: '#a0aec0', marginTop: '4px' }}>{ev._conflictName}</div>
                         </div>
                       </Popup>
-                    </CircleMarker>
+                    </Marker>
                   )
                 })}
               </MapContainer>
@@ -976,7 +1054,7 @@ export default function ConflictsPage() {
               <div style={{
                 position: 'absolute', bottom: '12px', left: '12px', zIndex: 1000,
                 background: 'rgba(255,255,255,0.95)', padding: '8px 12px', borderRadius: '4px',
-                border: '1px solid #e2e8f0', maxWidth: '280px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                border: '1px solid #e2e8f0', maxWidth: '300px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
               }}>
                 <div style={{ fontSize: '9px', fontWeight: '700', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '5px' }}>
                   Event Types ({filteredMapEvents.length})
@@ -992,14 +1070,18 @@ export default function ConflictsPage() {
                     )
                   })}
                 </div>
-                <div style={{ marginTop: '5px', paddingTop: '4px', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '10px', fontSize: '9px', color: '#718096' }}>
+                <div style={{ marginTop: '5px', paddingTop: '4px', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '10px', fontSize: '9px', color: '#718096', flexWrap: 'wrap' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', border: '2px solid #c53030', background: 'rgba(197,48,48,0.3)' }} />
-                    Conflict zone
+                    <span style={{ width: '14px', height: '14px', borderRadius: '50%', background: 'rgba(197,48,48,0.15)' }} />
+                    Active region
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#c53030' }} />
+                    <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#c53030', border: '1.5px solid rgba(255,255,255,0.6)' }} />
                     Event
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#c53030', opacity: 0.8 }} />
+                    Conflict zone
                   </span>
                 </div>
               </div>

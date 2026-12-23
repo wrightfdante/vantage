@@ -21,6 +21,6 @@ def get_db():
 
 def init_db():
     from backend.models import events, countries, cyber, indicators, relationships  # noqa: F401
-    from backend.models import news, conflict, entities, political  # noqa: F401
+    from backend.models import news, conflict, entities, political, users  # noqa: F401
     from backend.ingestion import sanctions  # noqa: F401
     Base.metadata.create_all(bind=engine)

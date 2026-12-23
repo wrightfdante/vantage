@@ -2059,14 +2059,10 @@ def forecast_escalation(
                 continue
 
             # ── A. Profile risk (0-1) ──
+            # Use the same overall_risk stored in country_profiles so
+            # the forecast stays anchored to the overview dashboard.
             if profile:
-                profile_risk = (
-                    0.30 * (profile.conflict_risk or 0)
-                    + 0.25 * (profile.political_risk or 0)
-                    + 0.20 * (profile.civil_unrest_risk or 0)
-                    + 0.15 * (profile.economic_risk or 0)
-                    + 0.10 * (profile.cyber_risk or 0)
-                ) / 100.0
+                profile_risk = (profile.overall_risk or 0) / 100.0
             else:
                 profile_risk = 0.0
 
@@ -2228,31 +2224,27 @@ def forecast_escalation(
             policy_signal = policy_intensity.get(cc, 0.0)
 
             # ── Composite risk score ──
-            # 12 factors, weights sum to 1.0.
-            # conflict_event_signal is the strongest anchor — real recorded violence.
-            risk = (
-                0.12 * profile_risk
-                + 0.08 * news_signal
-                + 0.05 * gdelt_signal
+            # Anchored to the overview's overall_risk (profile_risk).
+            # Dynamic signals compute a delta that pushes risk up or down,
+            # capped at ±25pp to stay consistent with the overview.
+            dynamic_sum = (
+                0.25 * conflict_event_signal
+                + 0.15 * news_signal
                 + 0.10 * conflict_zone_signal
-                + 0.25 * conflict_event_signal
-                + 0.06 * sanctions_signal
-                + 0.02 * volume_spike
+                + 0.08 * gdelt_signal
                 + 0.08 * economic_stress
-                + 0.05 * dependency_signal
                 + 0.07 * pressure_signal
                 + 0.07 * market_signal
-                + 0.05 * policy_signal
+                + 0.06 * policy_signal
+                + 0.05 * sanctions_signal
+                + 0.05 * volume_spike
+                + 0.04 * dependency_signal
             )
-            # Reality floor: active combat with significant fatalities
-            # must produce a minimum score regardless of other factors.
-            if ce_fatal >= 100:
-                risk = max(risk, 0.55 + min(0.25, ce_fatal / 2000.0))
-            elif ce_fatal >= 20:
-                risk = max(risk, 0.35 + min(0.15, ce_fatal / 500.0))
-            elif ce_count >= 10:
-                risk = max(risk, 0.25)
-            risk = round(min(1.0, max(0.0, risk)), 3)
+            delta = (dynamic_sum - 0.20) * 0.50
+            if ce_fatal >= 20 and delta < 0:
+                delta = 0.0
+            delta = max(-0.15, min(0.25, delta))
+            risk = round(min(1.0, max(0.0, profile_risk + delta)), 3)
 
             if risk < 0.05:
                 continue
@@ -2394,13 +2386,27 @@ def track_narratives(days: int = 14) -> list[dict[str, Any]]:
         for cluster in current_clusters:
             current_centroid = _cluster_centroid(cluster)
 
+            count = cluster.article_count or 0
+            sent = round(cluster.avg_sentiment or 0, 3)
+            countries = cluster.countries_involved or []
+            cat = cluster.dominant_category or "general"
+
+            # Infer status from article distribution when no previous period
+            status = "stable"
+            if count >= 20 and sent < -0.3:
+                status = "escalating"
+            elif count >= 10:
+                status = "growing"
+            elif count <= 2:
+                status = "emerging"
+
             narrative_entry: dict[str, Any] = {
                 "narrative": cluster.cluster_label or "Unlabeled",
                 "cluster_id": cluster.id,
-                "article_count": cluster.article_count or 0,
-                "sentiment": round(cluster.avg_sentiment or 0, 3),
-                "countries": cluster.countries_involved or [],
-                "category": cluster.dominant_category or "general",
+                "article_count": count,
+                "sentiment": sent,
+                "countries": countries,
+                "category": cat,
                 "first_seen": (
                     cluster.first_article_date.isoformat()
                     if cluster.first_article_date else None
@@ -2409,10 +2415,10 @@ def track_narratives(days: int = 14) -> list[dict[str, Any]]:
                     cluster.latest_article_date.isoformat()
                     if cluster.latest_article_date else None
                 ),
-                "status": "new",
-                "article_count_change": cluster.article_count or 0,
+                "status": status,
+                "article_count_change": count,
                 "sentiment_shift": 0.0,
-                "countries_added": cluster.countries_involved or [],
+                "countries_added": countries,
                 "matched_previous": None,
             }
 
@@ -2462,7 +2468,7 @@ def track_narratives(days: int = 14) -> list[dict[str, Any]]:
             narratives.append(narrative_entry)
 
         # Sort: evolving/growing first, then by article count
-        status_priority = {"growing": 0, "declining": 1, "new": 2, "stable": 3}
+        status_priority = {"escalating": 0, "growing": 1, "declining": 2, "emerging": 3, "new": 4, "stable": 5}
         narratives.sort(
             key=lambda n: (
                 status_priority.get(n["status"], 9),
@@ -2753,11 +2759,12 @@ def detect_anomalies(days: int = 14) -> list[dict[str, Any]]:
 # ===================================================================
 
 
-def analyze_sentiment_momentum(days: int = 14) -> list[dict[str, Any]]:
+def analyze_sentiment_momentum(days: int = 60) -> list[dict[str, Any]]:
     """
     Track sentiment velocity and acceleration per country.
     Not just 'is sentiment negative' but 'is it getting worse faster'.
     Splits the period into 3 windows and computes the derivative.
+    Uses a longer lookback and tolerates sparse windows.
     """
     from backend.models.news import NewsArticle
 
@@ -2774,7 +2781,6 @@ def analyze_sentiment_momentum(days: int = 14) -> list[dict[str, Any]]:
             db.query(NewsArticle)
             .filter(
                 NewsArticle.published_at >= w1_start,
-                NewsArticle.processed == True,
                 NewsArticle.primary_country.isnot(None),
                 NewsArticle.sentiment_score.isnot(None),
             )
@@ -2793,47 +2799,59 @@ def analyze_sentiment_momentum(days: int = 14) -> list[dict[str, Any]]:
                 windows[cc][0].append(sent)
 
         for cc, (w1, w2, w3) in windows.items():
-            if len(w1) < 3 or len(w2) < 3 or len(w3) < 3:
+            populated = [w for w in (w1, w2, w3) if len(w) >= 2]
+            if len(populated) < 2:
                 continue
 
-            avg1 = float(np.mean(w1))
-            avg2 = float(np.mean(w2))
-            avg3 = float(np.mean(w3))
+            avg1 = float(np.mean(w1)) if w1 else None
+            avg2 = float(np.mean(w2)) if w2 else None
+            avg3 = float(np.mean(w3)) if w3 else None
 
-            velocity_early = avg2 - avg1
-            velocity_late = avg3 - avg2
-            acceleration = velocity_late - velocity_early
-            current_velocity = velocity_late
+            avgs = [a for a in (avg1, avg2, avg3) if a is not None]
+            if len(avgs) < 2:
+                continue
 
-            vol1 = float(np.std(w1))
-            vol3 = float(np.std(w3))
-            volatility_change = vol3 - vol1
+            if avg1 is not None and avg3 is not None:
+                current_velocity = (avg3 - avg1) / max(len(avgs) - 1, 1)
+            else:
+                current_velocity = avgs[-1] - avgs[0]
+
+            if len(avgs) == 3:
+                velocity_early = avgs[1] - avgs[0]
+                velocity_late = avgs[2] - avgs[1]
+                acceleration = velocity_late - velocity_early
+            else:
+                acceleration = 0.0
+
+            vol_first = float(np.std(populated[0]))
+            vol_last = float(np.std(populated[-1]))
+            volatility_change = vol_last - vol_first
 
             momentum_score = abs(acceleration) + abs(current_velocity) * 0.5
-            if momentum_score < 0.05:
+            if momentum_score < 0.03:
                 continue
 
-            if acceleration < -0.05:
+            if acceleration < -0.03:
                 trend = "deteriorating"
-            elif acceleration > 0.05:
+            elif acceleration > 0.03:
                 trend = "improving"
-            elif current_velocity < -0.05:
+            elif current_velocity < -0.03:
                 trend = "declining"
-            elif current_velocity > 0.05:
+            elif current_velocity > 0.03:
                 trend = "rising"
             else:
                 trend = "stable"
 
             results.append({
                 "country": cc,
-                "current_sentiment": round(avg3, 3),
+                "current_sentiment": round(avgs[-1], 3),
                 "velocity": round(current_velocity, 3),
                 "acceleration": round(acceleration, 3),
                 "momentum_score": round(min(1.0, momentum_score), 3),
                 "trend": trend,
                 "volatility_change": round(volatility_change, 3),
                 "article_counts": [len(w1), len(w2), len(w3)],
-                "window_avgs": [round(avg1, 3), round(avg2, 3), round(avg3, 3)],
+                "window_avgs": [round(a, 3) if a is not None else None for a in (avg1, avg2, avg3)],
             })
 
         results.sort(key=lambda r: r["momentum_score"], reverse=True)

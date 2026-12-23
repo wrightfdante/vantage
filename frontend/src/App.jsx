@@ -4,6 +4,7 @@ import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip 
 import WorldMap from './components/WorldMap'
 import ThreatFeed from './components/ThreatFeed'
 import { timeAgo, riskColor, fmtNum } from './utils'
+import { useAuth } from './AuthContext'
 
 
 const evtColorMap = {
@@ -115,6 +116,7 @@ const s = {
 
 export default function App() {
   const navigate = useNavigate()
+  const { logout } = useAuth()
   const [dashboard, setDashboard] = useState(null)
   const [alerts, setAlerts] = useState([])
   const [threats, setThreats] = useState([])
@@ -173,14 +175,15 @@ export default function App() {
         fetch('/api/conflicts?status=active_combat'),
         fetch(`/api/timeline?days=${timeRange}`),
       ])
-      setDashboard(await dRes.json())
-      setAlerts(await aRes.json())
-      setThreats(await tRes.json())
-      setHeatmap(await hRes.json())
-      setCountries(await cRes.json())
-      setNews(await nRes.json())
-      setConflicts(await cfRes.json())
-      setTimeline(await tlRes.json())
+      const ensureArray = v => Array.isArray(v) ? v : []
+      setDashboard(await dRes.json().catch(() => null))
+      setAlerts(ensureArray(await aRes.json().catch(() => [])))
+      setThreats(ensureArray(await tRes.json().catch(() => [])))
+      setHeatmap(ensureArray(await hRes.json().catch(() => [])))
+      setCountries(ensureArray(await cRes.json().catch(() => [])))
+      setNews(ensureArray(await nRes.json().catch(() => [])))
+      setConflicts(ensureArray(await cfRes.json().catch(() => [])))
+      setTimeline(ensureArray(await tlRes.json().catch(() => [])))
       setLastUpdate(new Date())
     } catch (e) { console.error(e) }
     try {
@@ -294,6 +297,9 @@ export default function App() {
           </div>
           <span style={{ fontSize: '10px', fontWeight: '600', letterSpacing: '1px' }}><span style={s.statusDot} />LIVE</span>
           {lastUpdate && <span style={{ fontSize: '10px', opacity: 0.5 }}>{lastUpdate.toLocaleTimeString()}</span>}
+          <span style={{ width: '1px', height: '16px', background: 'rgba(255,255,255,0.15)' }} />
+          <button style={s.navBtn} onClick={() => navigate('/settings')}>SETTINGS</button>
+          <button style={{ ...s.navBtn, color: 'rgba(255,255,255,0.5)' }} onClick={logout}>LOGOUT</button>
         </div>
       </div>
 
@@ -383,14 +389,14 @@ export default function App() {
               <div style={{ ...s.panelHead, justifyContent: 'space-between' }}>
                 <span style={s.panelTitle}>Event Volume</span>
                 <div style={{ display: 'flex', gap: '2px' }}>
-                  {[1, 3, 7, 14, 30].map(d => (
+                  {[1, 3, 7, 14, 30, 90, 365].map(d => (
                     <button key={d} onClick={() => setTimeRange(d)} style={{
                       background: timeRange === d ? '#ebf8ff' : 'transparent',
                       border: '1px solid ' + (timeRange === d ? '#2b6cb0' : '#e2e8f0'),
                       color: timeRange === d ? '#2c5282' : '#4a5568',
                       fontSize: '9px', padding: '1px 6px', borderRadius: '2px', cursor: 'pointer',
                       fontWeight: timeRange === d ? '700' : '400',
-                    }}>{d}d</button>
+                    }}>{d >= 365 ? '1y' : d >= 90 ? '3m' : `${d}d`}</button>
                   ))}
                 </div>
               </div>
@@ -422,8 +428,9 @@ export default function App() {
                     <Area type="monotone" dataKey={d => d.types?.conflict || 0} name="Conflict" stackId="1" stroke="#e53e3e" fill="url(#gConflict)" />
                     <Area type="monotone" dataKey={d => (d.types?.cyber_attack || 0) + (d.types?.cyber || 0)} name="Cyber" stackId="1" stroke="#6b46c1" fill="url(#gCyber)" />
                     <Area type="monotone" dataKey={d => (d.types?.economic_crisis || 0) + (d.types?.economic || 0)} name="Economic" stackId="1" stroke="#975a16" fill="url(#gEcon)" />
-                    <Area type="monotone" dataKey={d => d.types?.diplomatic || 0} name="Diplomatic" stackId="1" stroke="#2c5282" fill="url(#gDiplo)" />
+                    <Area type="monotone" dataKey={d => (d.types?.diplomatic || 0) + (d.types?.cooperation || 0)} name="Diplomatic" stackId="1" stroke="#2c5282" fill="url(#gDiplo)" />
                     <Area type="monotone" dataKey={d => (d.types?.protest || 0) + (d.types?.terrorism || 0)} name="Unrest" stackId="1" stroke="#c53030" fill="url(#gConflict)" />
+                    <Area type="monotone" dataKey={d => (d.types?.policy || 0) + (d.types?.election || 0) + (d.types?.natural_disaster || 0)} name="Policy/Other" stackId="1" stroke="#718096" fillOpacity={0.3} fill="#718096" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

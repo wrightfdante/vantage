@@ -4,10 +4,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import text, desc, func, Text
+from sqlalchemy import text, desc, func, Text, or_, and_
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
+from backend.api.auth import require_user
 
 logger = logging.getLogger("vantage.routes")
 
@@ -30,7 +31,7 @@ from backend.models.political import PoliticalLeader, Election, PoliticalEvent
 from backend.models.entities import Entity, EntityRelationship
 from backend.ingestion.sanctions import SanctionEntry
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
 
 _STOP_WORDS = {'a','an','the','of','for','in','on','to','and','or','is','are','was',
                'were','it','its','this','that','with','from','by','at','as','has','had',
@@ -73,10 +74,10 @@ def get_dashboard(db: Session = Depends(get_db)):
     top_risk_q = db.query(CountryProfile, Country.name).outerjoin(Country, CountryProfile.country_code == Country.code).order_by(desc(CountryProfile.overall_risk)).limit(10).all()
     top_risk_countries = [(p, name) for p, name in top_risk_q]
 
-    # News article count
+    # News article count -- use ingested_at so recently-surfaced older articles count
     news_count = 0
     try:
-        news_count = db.query(NewsArticle).filter(NewsArticle.published_at >= d7).count()
+        news_count = db.query(NewsArticle).filter(NewsArticle.ingested_at >= d7).count()
     except Exception:
         pass
 
@@ -664,7 +665,10 @@ def get_cyber_stats(db: Session = Depends(get_db)):
     cve_count = db.query(CyberThreat).filter(CyberThreat.threat_type == 'vulnerability').count()
     critical_cves = db.query(CyberThreat).filter(
         CyberThreat.threat_type == 'vulnerability',
-        CyberThreat.cvss_score >= 9.0
+        or_(
+            CyberThreat.cvss_score >= 9.0,
+            and_(CyberThreat.cvss_score.is_(None), CyberThreat.severity >= 0.9)
+        )
     ).count()
 
     kev_count = db.query(CyberThreat).filter(CyberThreat.source == 'cisa_kev').count()
@@ -689,13 +693,13 @@ def get_cyber_stats(db: Session = Depends(get_db)):
 
     severity_dist = db.execute(text("""
         SELECT
-            CASE WHEN cvss_score >= 9 THEN 'critical'
-                 WHEN cvss_score >= 7 THEN 'high'
-                 WHEN cvss_score >= 4 THEN 'medium'
+            CASE WHEN COALESCE(cvss_score, severity * 10) >= 9 THEN 'critical'
+                 WHEN COALESCE(cvss_score, severity * 10) >= 7 THEN 'high'
+                 WHEN COALESCE(cvss_score, severity * 10) >= 4 THEN 'medium'
                  ELSE 'low' END as sev_level,
             COUNT(*)
         FROM cyber_threats
-        WHERE cvss_score IS NOT NULL AND created_at >= :d30
+        WHERE created_at >= :d30
         GROUP BY sev_level
     """), {"d30": d30}).fetchall()
 
@@ -1218,6 +1222,12 @@ def list_news(
                 pat = f"%{token}%"
                 token_clauses.append(NewsArticle.title.ilike(pat))
             query = query.filter(or_(*token_clauses))
+    else:
+        query = query.filter(
+            NewsArticle.event_type.isnot(None),
+            NewsArticle.event_type != "unknown",
+            NewsArticle.primary_country.isnot(None),
+        )
 
     articles = query.order_by(desc(NewsArticle.published_at)).limit(limit).all()
 
@@ -1425,7 +1435,7 @@ def search_all(
 
 @router.get("/timeline")
 def get_timeline(
-    days: int = Query(default=7, le=90),
+    days: int = Query(default=7, le=400),
     db: Session = Depends(get_db),
 ):
 
@@ -1437,7 +1447,8 @@ def get_timeline(
             event_type,
             COUNT(*) AS article_count,
             AVG(sentiment_score) AS avg_sentiment,
-            AVG(severity) AS avg_severity
+            SUM(CASE WHEN sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
+            SUM(sentiment_score) AS sentiment_sum
         FROM news_articles
         WHERE published_at >= :start
         GROUP BY DATE(published_at), event_type
@@ -1445,13 +1456,20 @@ def get_timeline(
     """), {"start": start}).fetchall()
 
     by_day = {}
+    _sent_accum = {}
     for r in rows:
         day_str = str(r[0])
         if day_str not in by_day:
             by_day[day_str] = {"date": day_str, "total": 0, "avg_sentiment": 0, "types": {}}
+            _sent_accum[day_str] = {"sum": 0.0, "count": 0}
         by_day[day_str]["types"][r[1] or "unknown"] = r[2]
         by_day[day_str]["total"] += r[2]
-        by_day[day_str]["avg_sentiment"] = round(r[3] or 0, 3)
+        _sent_accum[day_str]["count"] += (r[4] or 0)
+        _sent_accum[day_str]["sum"] += float(r[5] or 0)
+
+    for day_str, acc in _sent_accum.items():
+        if acc["count"] > 0:
+            by_day[day_str]["avg_sentiment"] = round(acc["sum"] / acc["count"], 3)
 
     # Also get cyber threat volume per day
     cyber_rows = db.execute(text("""
@@ -2012,18 +2030,71 @@ def list_political_events(
 @router.get("/political/overview")
 def political_overview(db: Session = Depends(get_db)):
     from datetime import datetime, timedelta, timezone
+    from collections import Counter
 
     now = datetime.now(timezone.utc)
     d7 = now - timedelta(days=7)
+    d30 = now - timedelta(days=30)
 
-    leader_count = db.query(PoliticalLeader).filter(PoliticalLeader.is_current == True).count()
+    current_leaders = db.query(PoliticalLeader).filter(PoliticalLeader.is_current == True).all()
+    leader_count = len(current_leaders)
     upcoming = db.query(Election).filter(Election.status == 'upcoming').count()
     recent_events = db.query(PoliticalEvent).filter(PoliticalEvent.event_date >= d7).count()
+
+    category_counts = Counter(l.category or 'head_of_state' for l in current_leaders)
+    country_codes = set(l.country_code for l in current_leaders)
+
+    REGIONS = {
+        'North America': {'USA', 'CAN', 'MEX'},
+        'Central America & Caribbean': {'GTM', 'HND', 'SLV', 'NIC', 'CRI', 'PAN', 'CUB', 'DOM', 'JAM', 'TTO', 'BLZ', 'BHS', 'HTI'},
+        'South America': {'BRA', 'ARG', 'CHL', 'COL', 'PER', 'VEN', 'ECU', 'BOL', 'URY', 'PRY', 'GUY', 'SUR'},
+        'Western Europe': {'GBR', 'FRA', 'DEU', 'ITA', 'ESP', 'PRT', 'NLD', 'BEL', 'LUX', 'IRL', 'AUT', 'CHE'},
+        'Northern Europe': {'SWE', 'NOR', 'DNK', 'FIN', 'ISL', 'EST', 'LVA', 'LTU'},
+        'Eastern Europe': {'POL', 'CZE', 'SVK', 'HUN', 'ROU', 'BGR', 'UKR', 'BLR', 'MDA'},
+        'Balkans': {'SRB', 'HRV', 'BIH', 'MNE', 'ALB', 'MKD', 'SVN', 'XKX', 'GRC', 'CYP'},
+        'Russia & Central Asia': {'RUS', 'KAZ', 'UZB', 'KGZ', 'TJK', 'TKM', 'GEO', 'ARM', 'AZE', 'MNG'},
+        'Middle East': {'SAU', 'IRN', 'IRQ', 'ISR', 'JOR', 'LBN', 'SYR', 'YEM', 'ARE', 'QAT', 'KWT', 'BHR', 'OMN', 'PSE'},
+        'South Asia': {'IND', 'PAK', 'BGD', 'LKA', 'NPL', 'AFG'},
+        'East Asia': {'CHN', 'JPN', 'KOR', 'PRK', 'TWN', 'MNG'},
+        'Southeast Asia': {'IDN', 'PHL', 'VNM', 'THA', 'MYS', 'SGP', 'MMR', 'KHM', 'LAO', 'BRN'},
+        'Oceania': {'AUS', 'NZL', 'FJI', 'PNG'},
+        'North Africa': {'EGY', 'LBY', 'TUN', 'DZA', 'MAR'},
+        'West Africa': {'NGA', 'GHA', 'SEN', 'MLI', 'BFA', 'NER', 'BEN', 'TGO', 'GMB', 'SLE', 'LBR', 'GIN', 'GNQ', 'CMR'},
+        'East Africa': {'KEN', 'ETH', 'TZA', 'UGA', 'RWA', 'SOM', 'SSD', 'SDN', 'DJI', 'ERI', 'BDI'},
+        'Southern Africa': {'ZAF', 'ZWE', 'ZMB', 'MOZ', 'BWA', 'NAM', 'LSO', 'SWZ', 'MWI', 'MDG', 'AGO', 'COD', 'COG'},
+        'Turkey': {'TUR'},
+    }
+    region_counts = {}
+    for region, codes in REGIONS.items():
+        count = len(country_codes & codes)
+        if count > 0:
+            region_counts[region] = count
+
+    transitions = db.query(PoliticalLeader).filter(
+        PoliticalLeader.is_current == False,
+        PoliticalLeader.left_office >= d30,
+    ).count()
+
+    approval_leaders = [l for l in current_leaders if l.approval_rating is not None and l.category == 'head_of_state']
+    top_approval = sorted(approval_leaders, key=lambda l: l.approval_rating or 0, reverse=True)[:5]
+    low_approval = sorted(approval_leaders, key=lambda l: l.approval_rating or 100)[:5]
 
     return {
         "leaders_tracked": leader_count,
         "upcoming_elections": upcoming,
         "recent_political_events": recent_events,
+        "countries_covered": len(country_codes),
+        "transitions_30d": transitions,
+        "categories": dict(category_counts),
+        "regions": region_counts,
+        "top_approval": [
+            {"name": l.name, "country_code": l.country_code, "approval": l.approval_rating, "title": l.title, "id": l.id}
+            for l in top_approval
+        ],
+        "low_approval": [
+            {"name": l.name, "country_code": l.country_code, "approval": l.approval_rating, "title": l.title, "id": l.id}
+            for l in low_approval
+        ],
     }
 
 

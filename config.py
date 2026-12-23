@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     database_url: str = "postgresql://vantage:vantage@localhost:5432/vantage"
+    secret_key: str = "vantage-change-me-in-production-please"
 
     # GDELT
     gdelt_realtime_url: str = "https://data.gdeltproject.org/gdeltv2/lastupdate.txt"
@@ -19,6 +20,9 @@ class Settings(BaseSettings):
     abuse_feodo_url: str = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
     abuse_urlhaus_url: str = "https://urlhaus-api.abuse.ch/v1/"
     abuse_malwarebazaar_url: str = "https://mb-api.abuse.ch/api/v1/"
+    abuse_threatfox_url: str = "https://threatfox-api.abuse.ch/api/v1/"
+    nvd_api_key: Optional[str] = None
+    nvd_api_url: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
     # World Bank
     worldbank_base_url: str = "https://api.worldbank.org/v2"

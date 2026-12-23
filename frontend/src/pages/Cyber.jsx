@@ -57,6 +57,13 @@ export default function CyberPage() {
   const [actorSearch, setActorSearch] = useState('')
   const [countryFilter, setCountryFilter] = useState('all')
   const [feedSource, setFeedSource] = useState('')
+  const [codeMap, setCodeMap] = useState({})
+
+  const goCountry = code => {
+    if (!code) return
+    const resolved = code.length === 2 ? (codeMap[code] || code) : code
+    navigate(`/country/${resolved}`)
+  }
 
   useEffect(() => {
     Promise.all([
@@ -65,12 +72,16 @@ export default function CyberPage() {
       fetch('/api/cyber/actors?active_only=false').then(r => r.json()).catch(() => []),
       fetch('/api/cyber/feeds?limit=200').then(r => r.json()).catch(() => ({ entries: [], feed_health: [] })),
       fetch('/api/cyber/kev?limit=100').then(r => r.json()).catch(() => []),
-    ]).then(([st, th, ac, fd, kv]) => {
+      fetch('/api/countries').then(r => r.json()).catch(() => []),
+    ]).then(([st, th, ac, fd, kv, countries]) => {
       setStats(st)
       setThreats(Array.isArray(th) ? th : [])
       setActors(Array.isArray(ac) ? ac : [])
       setFeeds(fd || { entries: [], feed_health: [] })
       setKev(Array.isArray(kv) ? kv : [])
+      const map = {}
+      ;(Array.isArray(countries) ? countries : []).forEach(c => { if (c.code_2 && c.code) map[c.code_2] = c.code })
+      setCodeMap(map)
       setLoading(false)
     })
   }, [])
@@ -143,12 +154,12 @@ export default function CyberPage() {
 
       {/* Stats Row */}
       <div style={s.statBar}>
-        <div style={s.stat}><div style={s.statVal}>{stats?.total_30d || threats.length}</div><div style={s.statLbl}>Threats (30d)</div></div>
+        <div style={s.stat}><div style={s.statVal}>{stats?.total || threats.length}</div><div style={s.statLbl}>Total Threats</div></div>
         <div style={s.stat}><div style={{ ...s.statVal, color: '#c53030' }}>{stats?.critical_cves || 0}</div><div style={s.statLbl}>Critical CVEs</div></div>
         <div style={s.stat}><div style={{ ...s.statVal, color: '#dd6b20' }}>{stats?.kev_exploited || 0}</div><div style={s.statLbl}>KEV Exploited</div></div>
         <div style={s.stat}><div style={{ ...s.statVal, color: '#6b46c1' }}>{stats?.apt_groups || actors.length}</div><div style={s.statLbl}>APT Groups</div></div>
         <div style={s.stat}><div style={{ ...s.statVal, color: '#2c5282' }}>{stats?.c2_servers || 0}</div><div style={s.statLbl}>C2 Servers</div></div>
-        <div style={s.stat}><div style={{ ...s.statVal, color: '#975a16' }}>{stats?.malicious_urls || 0}</div><div style={s.statLbl}>Malicious URLs</div></div>
+        <div style={s.stat}><div style={{ ...s.statVal, color: '#975a16' }}>{stats?.total_30d || 0}</div><div style={s.statLbl}>New (30d)</div></div>
       </div>
 
       <div style={s.tabBar}>
@@ -285,7 +296,7 @@ export default function CyberPage() {
               <div style={s.cardTitle}>APT Groups by Country</div>
               {topAptCountries.map(([c, n], i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', cursor: 'pointer' }}
-                  onClick={() => navigate(`/country/${c}`)}>
+                  onClick={() => goCountry(c)}>
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '30px' }}>{c}</span>
                   <div style={{ flex: 1, height: '14px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
                     <div style={{ height: '100%', width: `${Math.min(100, (n / (topAptCountries[0]?.[1] || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
@@ -349,7 +360,7 @@ export default function CyberPage() {
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         <span style={s.badge(mc.bg, mc.fg)}>{(actor.motivation || '').replace(/_/g, ' ')}</span>
                         {actor.country && <span style={{ fontSize: '9px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', fontWeight: '700', cursor: 'pointer' }}
-                          onClick={e => { e.stopPropagation(); navigate(`/country/${actor.country}`) }}>{actor.country}</span>}
+                          onClick={e => { e.stopPropagation(); goCountry(actor.country) }}>{actor.country}</span>}
                       </div>
                       {actor.sectors?.length > 0 && (
                         <div style={{ fontSize: '9px', color: '#718096', marginTop: '3px' }}>
@@ -503,7 +514,7 @@ export default function CyberPage() {
                     <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '4px' }}>
                       <span style={s.badge(mc.bg, mc.fg)}>{(actor.motivation || 'unknown').replace(/_/g, ' ')}</span>
                       {actor.country && <span style={{ fontSize: '9px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', cursor: 'pointer', fontWeight: '700' }}
-                        onClick={e => { e.stopPropagation(); navigate(`/country/${actor.country}`) }}>{actor.country}</span>}
+                        onClick={e => { e.stopPropagation(); goCountry(actor.country) }}>{actor.country}</span>}
                     </div>
                     {actor.aliases?.length > 0 && (
                       <div style={{ fontSize: '9px', color: '#718096', marginBottom: '3px' }}>
@@ -568,7 +579,7 @@ export default function CyberPage() {
                           <div style={s.detailLabel}>Attribution</div>
                           <div style={{ fontSize: '11px' }}>
                             <span style={{ color: '#2c5282', fontWeight: '700', cursor: 'pointer' }}
-                              onClick={() => navigate(`/country/${actor.country}`)}>{actor.country}</span>
+                              onClick={() => goCountry(actor.country)}>{actor.country}</span>
                             {' '}<span style={{ color: '#718096' }}>({(actor.motivation || 'unknown').replace(/_/g, ' ')})</span>
                           </div>
                         </div>
@@ -636,7 +647,7 @@ export default function CyberPage() {
                     </td>
                     <td style={s.td}><span style={s.badge(sc.bg, sc.fg)}>{sev}</span></td>
                     <td style={{ ...s.td, fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', cursor: e.country ? 'pointer' : 'default' }}
-                      onClick={() => e.country && navigate(`/country/${e.country}`)}>{e.country || '-'}</td>
+                      onClick={() => e.country && goCountry(e.country)}>{e.country || '-'}</td>
                     <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', whiteSpace: 'nowrap' }}>{timeAgo(e.date)}</td>
                   </tr>
                 )
@@ -655,7 +666,7 @@ export default function CyberPage() {
               <div style={s.cardTitle}>Top Targeted / Attributed Countries</div>
               {topTargetedCountries.map((c, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0', cursor: 'pointer' }}
-                  onClick={() => navigate(`/country/${c.country}`)}>
+                  onClick={() => goCountry(c.country)}>
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '30px' }}>{c.country}</span>
                   <div style={{ flex: 1, height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
                     <div style={{ height: '100%', width: `${Math.min(100, (c.count / (topTargetedCountries[0]?.count || 1)) * 100)}%`, background: '#c53030', borderRadius: '2px' }} />
@@ -688,7 +699,7 @@ export default function CyberPage() {
                 actors.forEach(a => { if (a.country) byCountry[a.country] = (byCountry[a.country] || 0) + 1 })
                 return Object.entries(byCountry).sort((a, b) => b[1] - a[1]).map(([c, n], i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0', cursor: 'pointer' }}
-                    onClick={() => navigate(`/country/${c}`)}>
+                    onClick={() => goCountry(c)}>
                     <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '30px' }}>{c}</span>
                     <div style={{ flex: 1, height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
                       <div style={{ height: '100%', width: `${Math.min(100, (n / (Object.values(byCountry).sort((a, b) => b - a)[0] || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />

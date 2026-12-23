@@ -32,6 +32,7 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./config.py:/app/config.py
+      - hf_cache:/root/.cache/huggingface
     deploy:
       resources:
         reservations:
@@ -70,3 +71,4 @@ services:
 
 volumes:
   pgdata:
+  hf_cache:

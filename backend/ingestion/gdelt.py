@@ -62,14 +62,39 @@ def _load_fips_mapping():
         "BM": "MMR", "MY": "MYS", "ID": "IDN", "RP": "PHL", "SN": "SGP",
         "TW": "TWN", "CO": "COL", "VE": "VEN", "PE": "PER", "CI": "CHL",
         "AR": "ARG", "CU": "CUB", "HA": "HTI", "CS": "CRI",
+        "BO": "BLR", "GG": "GEO", "AM": "ARM", "AJ": "AZE",
+        "KZ": "KAZ", "UZ": "UZB", "TX": "TKM", "KG": "KGZ",
+        "TI": "TJK", "JO": "JOR", "LE": "LBN", "AE": "ARE",
+        "QA": "QAT", "KU": "KWT", "MU": "OMN", "BA": "BHR",
+        "YM": "YEM", "SO": "SOM", "ML": "MLI", "NU": "NIC",
+        "RU": "RUS",
     }
+
+
+_ISO3_PASSTHROUGH = {
+    "USA", "GBR", "RUS", "CHN", "UKR", "IRN", "ISR", "TUR", "DEU", "FRA",
+    "JPN", "KOR", "PRK", "IND", "PAK", "SAU", "SYR", "IRQ", "AFG", "EGY",
+    "BRA", "MEX", "CAN", "AUS", "NZL", "POL", "ESP", "ITA", "SWE", "NOR",
+    "DNK", "FIN", "NLD", "BEL", "AUT", "CHE", "GRC", "PRT", "IRL", "ROU",
+    "BGR", "HUN", "SVK", "EST", "LVA", "LTU", "COD", "COG", "ZAF", "NGA",
+    "ETH", "KEN", "UGA", "SDN", "LBY", "MAR", "DZA", "TUN", "VNM", "THA",
+    "MMR", "MYS", "IDN", "PHL", "SGP", "TWN", "COL", "VEN", "PER", "CHL",
+    "ARG", "CUB", "HTI", "CRI", "LBN", "JOR", "ARE", "QAT", "KWT", "OMN",
+    "BHR", "YEM", "SOM", "MLI", "NIC", "BLR", "GEO", "ARM", "AZE", "KAZ",
+    "UZB", "NPL", "LKA", "BGD", "KHM", "LAO", "MNG", "CYP", "ISL", "LUX",
+    "MLT", "MNE", "SRB", "BIH", "ALB", "MKD", "SVN", "HRV", "CZE", "XKX",
+}
 
 
 def _fips_to_iso3(fips_code: str) -> str | None:
     if not fips_code or len(fips_code) < 2:
         return None
+    code_upper = fips_code.strip().upper()
+    # GDELT sometimes sends 3-letter ISO codes directly
+    if len(code_upper) == 3 and code_upper in _ISO3_PASSTHROUGH:
+        return code_upper
     _load_fips_mapping()
-    code = fips_code[:2].upper()
+    code = code_upper[:2]
     return FIPS_TO_ISO3.get(code)
 
 

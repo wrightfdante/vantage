@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Float, Integer, DateTime, Text, JSON, ForeignKey, Index, Boolean
+from sqlalchemy import Column, String, Float, Integer, DateTime, Text, JSON, ForeignKey, Index, Boolean, UniqueConstraint
 from sqlalchemy.sql import func
 
 from backend.database import Base
@@ -117,6 +117,7 @@ class MilitaryAlliance(Base):
     active = Column(Boolean, default=True)
 
     __table_args__ = (
+        UniqueConstraint("country_a", "country_b", "alliance_name", name="uq_alliance_pair_name"),
         Index("ix_alliance_pair", "country_a", "country_b"),
     )
 

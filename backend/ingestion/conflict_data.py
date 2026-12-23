@@ -363,14 +363,14 @@ ACTIVE_CONFLICTS = [
         "name": "Israel-Palestine Conflict",
         "countries": ["ISR", "PSE"],
         "primary": "PSE",
-        "type": "territorial_dispute",
+        "type": "armed_conflict",
         "status": "active_combat",
         "start": "2023-10-07",
         "fatalities": 60000,
         "civilians": 45000,
         "displaced": 2000000,
         "attack_types": ["airstrikes", "artillery", "rockets", "infantry", "tunnels", "naval_blockade"],
-        "description": "Major escalation following Hamas Oct 7 attack. IDF ground operations in Gaza with sustained aerial bombardment, urban warfare, and humanitarian crisis.",
+        "description": "Full-scale military campaign following Hamas Oct 7 attack. IDF ground operations in Gaza with sustained aerial bombardment, urban warfare, and humanitarian crisis.",
     },
     {
         "name": "Sudan Civil War",
@@ -379,11 +379,11 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "active_combat",
         "start": "2023-04-15",
-        "fatalities": 25000,
-        "civilians": 12000,
-        "displaced": 9000000,
+        "fatalities": 150000,
+        "civilians": 50000,
+        "displaced": 11000000,
         "attack_types": ["artillery", "infantry", "airstrikes", "militia", "looting"],
-        "description": "War between SAF and RSF paramilitaries. Mass atrocities, ethnic cleansing in Darfur, widespread famine, and infrastructure destruction.",
+        "description": "War between SAF and RSF paramilitaries. Mass atrocities, ethnic cleansing in Darfur, widespread famine, and infrastructure destruction. Estimated 100k-150k dead including conflict-related disease and starvation.",
     },
     {
         "name": "Myanmar Civil War",
@@ -466,13 +466,13 @@ ACTIVE_CONFLICTS = [
         "countries": ["YEM", "SAU", "IRN"],
         "primary": "YEM",
         "type": "civil_war",
-        "status": "ceasefire",
+        "status": "active_combat",
         "start": "2014-09-21",
         "fatalities": 377000,
         "civilians": 150000,
         "displaced": 4500000,
         "attack_types": ["drones", "missiles", "naval", "airstrikes", "artillery", "anti-ship"],
-        "description": "Houthi forces continue Red Sea shipping attacks with anti-ship missiles and drones. US/UK conducting strikes against Houthi positions.",
+        "description": "Houthi forces continue Red Sea shipping attacks with anti-ship missiles and drones. US/UK conducting strikes against Houthi positions. 377k deaths include conflict-related famine and disease.",
     },
     {
         "name": "Afghanistan Taliban Insurgency",
@@ -564,6 +564,32 @@ ACTIVE_CONFLICTS = [
         "displaced": 0,
         "attack_types": ["ransomware", "data_exfiltration", "supply_chain", "phishing", "zero_day"],
         "description": "Organised ransomware ecosystem: LockBit (disrupted 2024, reconstituting), BlackCat/ALPHV, Cl0p, Black Basta, Akira. Lazarus Group (DPRK) targeting crypto. Russian-speaking groups operate with tacit state tolerance. Healthcare, critical infrastructure, and education sectors heavily targeted.",
+    },
+    {
+        "name": "Haiti Gang Crisis",
+        "countries": ["HTI"],
+        "primary": "HTI",
+        "type": "civil_war",
+        "status": "active_combat",
+        "start": "2021-07-07",
+        "fatalities": 10000,
+        "civilians": 7000,
+        "displaced": 700000,
+        "attack_types": ["infantry", "kidnapping", "raids", "arson", "sniper"],
+        "description": "Armed gangs control ~80%% of Port-au-Prince. Coalition led by 'Viv Ansanm' alliance destabilised government. Multinational Security Support mission (Kenya-led) deployed. Mass kidnappings, sexual violence, and displacement. State institutions largely non-functional.",
+    },
+    {
+        "name": "Mozambique Cabo Delgado Insurgency",
+        "countries": ["MOZ"],
+        "primary": "MOZ",
+        "type": "insurgency",
+        "status": "active_combat",
+        "start": "2017-10-01",
+        "fatalities": 5000,
+        "civilians": 2500,
+        "displaced": 1000000,
+        "attack_types": ["infantry", "raids", "kidnapping", "arson", "IEDs"],
+        "description": "ISIS-linked Ansar al-Sunna (locally 'al-Shabaab') insurgency in northern Mozambique. Attacks on villages, beheadings, and displacement. SADC and Rwandan forces supporting counter-insurgency. LNG projects disrupted.",
     },
     {
         "name": "State-Sponsored Cyber Operations",
@@ -795,16 +821,37 @@ _GDELT_PLACE_ACTORS = {
 
 _ALL_GDELT_NOISE = _GDELT_NOISE_ACTORS | _GDELT_PLACE_ACTORS
 
+# Actors that are NEVER armed conflict participants, regardless of country
+_GLOBAL_NOISE_ACTORS = {
+    'THE ASSOCIATED PRESS', 'REUTERS', 'AFP', 'BBC', 'CNN', 'AL JAZEERA',
+    'NETFLIX', 'NVIDIA', 'GOOGLE', 'APPLE', 'MICROSOFT', 'AMAZON', 'META',
+    'COMMERCE SECRETARY', 'SECRETARY OF STATE', 'PRIME MINISTER', 'PRESIDENT',
+    'ADMINISTRATION', 'LAWMAKER', 'SENATOR', 'CONGRESSMAN', 'GOVERNOR',
+    'REGIONAL GOVERNOR', 'FOREIGN MINISTER', 'FINANCE MINISTER', 'AMBASSADOR',
+    'INTELLIGENCE SERVICE', 'INTELLIGENCE AGENT', 'SERVER', 'ADVOCATE',
+    'NATIONAL GUARD', 'COAST GUARD', 'BORDER PATROL', 'CUSTOMS',
+    'COMMANDER', 'CAPTAIN', 'TANKER', 'WARSHIP', 'FIGHTER JET', 'NAVAL',
+    'MINIST OF HEALTH', 'HEALTH MINISTER', 'MINISTRY',
+    'BHOPAL', 'DELHI', 'KHARKIV', 'TEHRAN', 'BEIJING', 'LIAONING',
+    'SARAWAK', 'CEBU', 'ALEXANDRIA', 'DUBAI',
+    'PANAMANIAN', 'KUWAITI', 'WORSHIPPER', 'CHRISTIAN', 'FOREIGN NATIONAL',
+    'RESIDENTS', 'TROOPER', 'DEMONSTRATOR',
+}
+
 
 def _is_gdelt_noise(country_code: str, actor1: str, actor2: str) -> bool:
     """Return True if a GDELT event is domestic/institutional noise."""
-    if country_code not in _DEVELOPED_COUNTRIES:
-        return False
-
     a1 = (actor1 or '').upper().strip()
     a2 = (actor2 or '').upper().strip()
 
-    # Both actors are noise/generic/place names
+    # Global noise — these are never conflict actors in any country
+    if a1 in _GLOBAL_NOISE_ACTORS or a2 in _GLOBAL_NOISE_ACTORS:
+        return True
+
+    if country_code not in _DEVELOPED_COUNTRIES:
+        return False
+
+    # Both actors are noise/generic/place names (developed countries only)
     if (a1 in _ALL_GDELT_NOISE or not a1) and (a2 in _ALL_GDELT_NOISE or not a2):
         return True
 
@@ -817,14 +864,78 @@ def _is_gdelt_noise(country_code: str, actor1: str, actor2: str) -> bool:
     return False
 
 
+_GDELT_GENERIC_ACTORS = {
+    'MILITARY', 'POLICE', 'SECURITY FORCE', 'SECURITY PERSONNEL',
+    'INTELLIGENCE', 'MINIST', 'GOVERNMENT FORCES', 'GOVERNMENT TROOPS',
+    'ARMED MEN', 'ARMED GROUP', 'ARMED GANG', 'GUNMEN', 'ASSAILANT',
+    'RIOTER', 'PROTESTER', 'MILITANT', 'TERRORIST', 'REBEL',
+    'AUTHORITIES', 'GOVERNMENT', 'ARMY', 'NAVY', 'AIR FORCE',
+    'MILITARY BASE', 'BATTALION', 'SPECIAL FORCES', 'DEFENSE FORCE',
+    'APACHE', 'NORTH WEST', 'AFRICA', 'SCIENTIST', 'SETTLEMENT',
+    'INSPECTOR GENERAL', 'GOVERNMENT OFFICIAL', 'DEPUTY',
+    'INSURGENCY', 'MILITIA', 'CIVILIAN', 'MALE', 'FEMALE',
+    'THE CHRISTIAN COMMUNITY', 'THE OPPOSITION', 'UPRISING',
+    'INTERNATIONAL ORGANIZATION FOR MIGRATION',
+}
+
+_GDELT_COUNTRY_NAME_ACTORS = {
+    'ISRAEL', 'ISRAELI', 'IRAN', 'IRANIAN', 'IRAQ', 'IRAQI',
+    'RUSSIA', 'RUSSIAN', 'UKRAINE', 'UKRAINIAN',
+    'PAKISTAN', 'PAKISTANI', 'INDIA', 'INDIAN',
+    'CHINA', 'CHINESE', 'TURKEY', 'TURK', 'TURKISH',
+    'SYRIA', 'SYRIAN', 'YEMEN', 'YEMENI',
+    'NIGERIA', 'NIGERIAN', 'SUDAN', 'SUDANESE',
+    'AFGHANISTAN', 'AFGHAN', 'SOMALIA', 'SOMALI',
+    'CONGO', 'CONGOLESE', 'MYANMAR', 'SAUDI', 'SAUDI ARABIA',
+    'PALESTINIAN', 'GAZA', 'HAMAS', 'HEZBOLLAH', 'TALIBAN',
+    'HAITI', 'HAITIAN', 'MOZAMBIQUE', 'MOZAMBICAN',
+    'THE US', 'U. S.', 'UNITED STATES', 'A US', 'AMERICAN',
+    'GUATEMALA', 'LIBYAN', 'LIBYA', 'RWANDAN', 'SALVADORAN', 'EL SALVADOR',
+    'ISLAMABAD', 'JAIPUR', 'HAIFA', 'DRUZE', 'WEST BENGAL',
+    'ISLAMIC', 'KACHIN',
+    'MOGADISHU', 'KHARTOUM', 'DAMASCUS', 'KABUL', 'BAGHDAD',
+    'LAGOS', 'KINSHASA', 'PORT-AU-PRINCE', 'HASSAN',
+    'ETHIOPIA', 'ERITREA', 'MALI', 'MALIAN',
+    'ZAWAHIRI', 'PATNA', 'MADRAS', 'UTTAR PRADESH',
+}
+
+
+def _is_gdelt_quality_conflict(g, primary_countries: set) -> bool:
+    """Return True only if a GDELT event looks like a real conflict event."""
+    cc = g.country_code
+    a1 = (g.actor1_name or '').upper().strip()
+    a2 = (g.actor2_name or '').upper().strip()
+
+    if _is_gdelt_noise(cc, g.actor1_name, g.actor2_name):
+        return False
+
+    # Only derive events for primary conflict countries, not secondary participants
+    if cc not in primary_countries:
+        return False
+
+    # Both actors are just country/generic names — no real actor identified
+    a1_generic = (not a1) or a1 in _GDELT_COUNTRY_NAME_ACTORS or a1 in _GDELT_GENERIC_ACTORS
+    a2_generic = (not a2) or a2 in _GDELT_COUNTRY_NAME_ACTORS or a2 in _GDELT_GENERIC_ACTORS
+    if a1_generic and a2_generic:
+        return False
+
+    # Require minimum source credibility
+    mentions = g.num_mentions or 0
+    sources = g.num_sources or 0
+    if mentions < 3 and sources < 2:
+        return False
+
+    return True
+
+
 def derive_conflict_events_from_gdelt(days: int = 7) -> int:
     """
     Pull armed-conflict and mass-violence GDELT events and mirror them
     into the conflict_events table.  Fully free — no API keys required.
 
-    Filters out:
-    - Events for cyber_conflict zones (physical GDELT events are not cyber events)
-    - Domestic/institutional noise in developed countries (GDELT artifacts)
+    Only uses primary conflict countries (not secondary participants) to
+    avoid pulling domestic noise from countries like India, China, Iran
+    that appear as secondary parties in conflict zones.
     """
     from backend.models.events import GeopoliticalEvent
 
@@ -832,15 +943,21 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     zones = db.query(ConflictZone).all()
-    zone_country_map = {}
+    primary_countries = set()
     for z in zones:
-        # Skip cyber_conflict zones — physical GDELT events are not cyber operations
         if z.conflict_type == 'cyber_conflict':
             continue
-        for cc in (z.countries_involved or []):
-            zone_country_map.setdefault(cc, z)
+        # Only derive GDELT events for zones with actual ongoing violence
+        if z.status in ('frozen', 'resolved'):
+            continue
+        # Territorial disputes rarely produce quality GDELT events
+        if z.conflict_type == 'territorial_dispute':
+            continue
+        if z.primary_country:
+            primary_countries.add(z.primary_country)
 
-    if not zone_country_map:
+    query_countries = primary_countries
+    if not query_countries:
         logger.info("No physical conflict zones with country codes to derive events for")
         db.close()
         return 0
@@ -858,7 +975,7 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
             GeopoliticalEvent.event_date >= cutoff,
             GeopoliticalEvent.latitude.isnot(None),
             GeopoliticalEvent.longitude.isnot(None),
-            GeopoliticalEvent.country_code.in_(list(zone_country_map.keys())),
+            GeopoliticalEvent.country_code.in_(list(query_countries)),
         )
         .order_by(GeopoliticalEvent.event_date.desc())
         .limit(2000)
@@ -866,11 +983,10 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
     )
 
     count = 0
-    skipped_noise = 0
+    skipped = 0
     for g in gdelt_rows:
-        # Filter out domestic/institutional noise in developed countries
-        if _is_gdelt_noise(g.country_code, g.actor1_name, g.actor2_name):
-            skipped_noise += 1
+        if not _is_gdelt_quality_conflict(g, primary_countries):
+            skipped += 1
             continue
 
         source_id = f"gdelt-{g.source_id}"
@@ -885,9 +1001,6 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
         event_type = CAMEO_TO_EVENT_TYPE.get(root, "battle")
 
         severity = g.severity if g.severity is not None else 0.5
-        fatalities = 0
-        if severity > 0.8:
-            fatalities = int((severity - 0.5) * 20)
 
         ev = ConflictEvent(
             source="gdelt",
@@ -902,7 +1015,7 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
             actor1_type=g.actor1_type,
             actor2=g.actor2_name,
             actor2_type=g.actor2_type,
-            fatalities=fatalities,
+            fatalities=0,
             severity=severity,
             is_state_actor_involved=g.actor1_type in ("GOV", "MIL") if g.actor1_type else False,
             notes=f"GDELT event {g.source_id}. Goldstein: {g.goldstein_scale}",
@@ -910,8 +1023,8 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
         db.add(ev)
         count += 1
 
-    if skipped_noise:
-        logger.info(f"Skipped {skipped_noise} GDELT noise events (domestic/institutional in developed countries)")
+    if skipped:
+        logger.info(f"Skipped {skipped} low-quality GDELT events")
 
     if count:
         try:
@@ -934,8 +1047,12 @@ async def run_conflict_ingestion():
     event_count = await ingest_acled_data(days=30)
     logger.info(f"ACLED/UCDP conflict events: {event_count}")
 
-    gdelt_count = derive_conflict_events_from_gdelt(days=7)
-    logger.info(f"GDELT-derived conflict events: {gdelt_count}")
+    # GDELT actor extraction is too noisy for conflict events — actors like
+    # "AIR FORCE vs FINLAND" and "RUSSIA vs DOMINICAN REPUBLIC" pollute the feed.
+    # Use ACLED/UCDP + seed data instead. GDELT geopolitical_events are still
+    # used for broader event tracking on the main dashboard.
+    # gdelt_count = derive_conflict_events_from_gdelt(days=7)
+    # logger.info(f"GDELT-derived conflict events: {gdelt_count}")
 
     seed_conflict_zones()
     enrich_zone_attack_types()

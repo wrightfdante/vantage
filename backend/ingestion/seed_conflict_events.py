@@ -94,7 +94,7 @@ ZONE_DATA = {
             "Street battles in {loc}. Artillery and small arms fire throughout the day.",
             "RSF shelling of {loc} market area. Multiple civilian casualties reported.",
         ],
-        "weight": 60,
+        "weight": 75,
     },
     "Myanmar Civil War": {
         "country": "MMR",
@@ -278,6 +278,57 @@ ZONE_DATA = {
         ],
         "weight": 30,
     },
+    "Haiti Gang Crisis": {
+        "country": "HTI",
+        "locations": [
+            ("Port-au-Prince", -72.34, 18.54), ("Cite Soleil", -72.33, 18.56),
+            ("Carrefour", -72.40, 18.53), ("Delmas", -72.30, 18.55),
+            ("Petion-Ville", -72.29, 18.51), ("Croix-des-Bouquets", -72.23, 18.57),
+            ("Tabarre", -72.27, 18.56), ("Martissant", -72.35, 18.52),
+        ],
+        "actors": [
+            ("Viv Ansanm gang alliance", "militia", "Haitian National Police", "state_forces"),
+            ("400 Mawozo gang", "militia", "Haitian National Police", "state_forces"),
+            ("Gran Grif gang", "militia", "MSS Kenya forces", "external_forces"),
+            ("G-Pep coalition", "militia", "Rival gang alliance", "militia"),
+            ("Armed gang fighters", "militia", "Haitian National Police", "state_forces"),
+        ],
+        "types": ["battle", "violence_against_civilians", "violence_against_civilians", "battle", "riot"],
+        "sub_types": ["Armed clash", "Kidnapping", "Sexual violence", "Territory seizure", "Looting/arson"],
+        "notes_templates": [
+            "Gang fighters seized control of neighbourhood in {loc}. Residents fleeing.",
+            "Mass kidnapping reported near {loc}. Ransom demands issued.",
+            "Armed gang attack on residential area in {loc}. Multiple civilian casualties.",
+            "HNP and MSS forces conducted operation in {loc}. Exchanges of fire reported.",
+            "Gang-on-gang territorial battle in {loc}. Homes set ablaze.",
+        ],
+        "weight": 40,
+    },
+    "Mozambique Cabo Delgado Insurgency": {
+        "country": "MOZ",
+        "locations": [
+            ("Mocimboa da Praia", 40.35, -11.35), ("Palma", 40.47, -10.78),
+            ("Macomia", 40.11, -12.24), ("Muidumbe", 40.00, -11.90),
+            ("Mueda", 39.56, -11.67), ("Montepuez", 38.99, -13.12),
+            ("Nangade", 39.68, -11.07), ("Chiure", 40.08, -13.42),
+        ],
+        "actors": [
+            ("Ansar al-Sunna (IS-Moz)", "rebel_group", "Mozambican Armed Forces (FADM)", "state_forces"),
+            ("IS-Mozambique fighters", "rebel_group", "SADC Mission forces (SAMIM)", "external_forces"),
+            ("IS-linked insurgents", "rebel_group", "Rwandan forces", "external_forces"),
+            ("Insurgent fighters", "rebel_group", "FADM / local militia", "state_forces"),
+        ],
+        "types": ["battle", "violence_against_civilians", "battle", "explosion_remote_violence", "strategic_development"],
+        "sub_types": ["Armed clash", "Village raid", "Ambush", "IED detonation", "Territory recapture"],
+        "notes_templates": [
+            "Insurgent attack on village near {loc}. Homes burned, civilians displaced.",
+            "FADM and SADC forces engaged insurgents near {loc}. Several militants killed.",
+            "Rwandan forces recaptured position near {loc}. Insurgents retreated north.",
+            "IED detonation on road near {loc}. Military vehicle damaged.",
+            "Beheadings reported in village near {loc}. Population fleeing southward.",
+        ],
+        "weight": 25,
+    },
 }
 
 
@@ -393,6 +444,20 @@ def seed_events():
     db.commit()
     db.close()
     print(f"Seeded {count} conflict events")
+
+
+def refresh_seed_events():
+    """Delete all seed events and regenerate with fresh dates.
+
+    Keeps the conflict map populated with 30 days of realistic events
+    even though no live conflict-event API is connected yet.
+    """
+    db = SessionLocal()
+    deleted = db.query(ConflictEvent).filter(ConflictEvent.source == "seed").delete()
+    db.commit()
+    db.close()
+    print(f"Deleted {deleted} old seed events")
+    seed_events()
 
 
 if __name__ == "__main__":

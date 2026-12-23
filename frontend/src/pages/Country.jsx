@@ -108,7 +108,10 @@ export default function CountryPage() {
   const [policyData, setPolicyData] = useState(null)
 
   useEffect(() => {
-    fetch(`/api/countries/${code}`).then(r => r.json()).then(setData).catch(console.error)
+    fetch(`/api/countries/${code}`).then(r => r.json()).then(d => {
+      if (d?.error) setData({ _notFound: true })
+      else setData(d)
+    }).catch(() => setData({ _notFound: true }))
     fetch(`/api/country/${code}/strategic`).then(r => r.json()).then(setStrategic).catch(() => {})
     fetch(`/api/country/${code}/policy-landscape`).then(r => r.json()).then(setPolicyData).catch(() => {})
     fetch(`/api/political/leaders?country_code=${code}`).then(r => r.json()).then(d => {
@@ -196,6 +199,20 @@ export default function CountryPage() {
       { name: 'Imports', value: totalImp },
     ]
   }, [tradePartners])
+
+  if (data?._notFound) return (
+    <div style={s.page}>
+      <div style={s.topBar}>
+        <button style={s.backBtn} onClick={() => navigate(-1)}>← BACK</button>
+        <span style={{ color: '#e2e8f0' }}>|</span>
+        <span style={{ color: '#c53030', fontWeight: '600' }}>Country not found: {code}</span>
+      </div>
+      <div style={{ padding: '40px 16px', color: '#718096', fontSize: '13px' }}>
+        No data available for this country code. It may use a different format.
+        <button onClick={() => navigate('/')} style={{ display: 'block', marginTop: '12px', background: '#2b6cb0', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '600' }}>DASHBOARD</button>
+      </div>
+    </div>
+  )
 
   if (!data?.country) return (
     <div style={s.page}><div style={{ padding: '40px 16px', color: '#4a5568' }}>Loading...</div></div>
@@ -403,7 +420,13 @@ export default function CountryPage() {
           {/* Head of State + Cabinet */}
           {leaders.length > 0 && (
             <div style={s.panel}>
-              <div style={s.panelHead}><span style={s.panelTitle}>Political Leadership</span></div>
+              <div style={s.panelHead}>
+                <span style={s.panelTitle}>Political Leadership</span>
+                <span style={{ marginLeft: 'auto', fontSize: '9px', color: '#2b6cb0', cursor: 'pointer', fontWeight: '500' }}
+                  onClick={() => navigate('/actors')}>
+                  People & Power →
+                </span>
+              </div>
               <div style={{ padding: '0' }}>
                 {/* Head of State - prominent */}
                 {headOfState && (
@@ -855,69 +878,6 @@ export default function CountryPage() {
                 {(!trade_partners || !trade_partners.length) && <div style={{ padding: '20px 16px', color: '#a0aec0', fontSize: '11px' }}>No trade data</div>}
               </div>
 
-              {/* Energy Dependencies */}
-              {energy_dependencies?.length > 0 && (
-                <>
-                  <div style={{ ...s.panelHead, padding: '6px 16px', borderTop: '1px solid #e2e8f0' }}><span style={s.panelTitle}>Energy Dependencies ({energy_dependencies.length})</span></div>
-                  <div style={{ maxHeight: '200px', overflow: 'auto' }}>
-                    {energy_dependencies.map((e, i) => (
-                      <div key={i} style={{ ...s.row, gap: '8px' }}>
-                        <span style={{ fontSize: '8px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', background: e.direction === 'import' ? '#fff5f5' : '#f0fff4', color: e.direction === 'import' ? '#c53030' : '#276749', textTransform: 'uppercase' }}>{e.direction}</span>
-                        <span style={{ ...s.mono, fontWeight: '700', color: '#2c5282', cursor: 'pointer' }}
-                          onClick={() => navigate(`/country/${e.partner}`)}>{e.partner}</span>
-                        <span style={{ fontSize: '10px', color: '#4a5568' }}>{e.partner_name}</span>
-                        <span style={{ fontSize: '10px', fontWeight: '600', color: '#975a16' }}>{e.commodity?.replace(/_/g, ' ')}</span>
-                        {e.pct_demand && <span style={{ marginLeft: 'auto', ...s.mono, fontSize: '10px', color: '#c53030' }}>{(e.pct_demand * 100).toFixed(0)}% of demand</span>}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {/* Supply Chain Dependencies */}
-              {supply_chains?.length > 0 && (
-                <>
-                  <div style={{ ...s.panelHead, padding: '6px 16px', borderTop: '1px solid #e2e8f0' }}><span style={s.panelTitle}>Supply Chain ({supply_chains.length})</span></div>
-                  <div style={{ maxHeight: '200px', overflow: 'auto' }}>
-                    {supply_chains.map((sc, i) => (
-                      <div key={i} style={{ ...s.row, flexDirection: 'column', alignItems: 'stretch', gap: '2px', padding: '6px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontSize: '8px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', background: sc.direction === 'supplies' ? '#f0fff4' : '#fff5f5', color: sc.direction === 'supplies' ? '#276749' : '#c53030', textTransform: 'uppercase' }}>{sc.direction === 'supplies' ? 'exports to' : 'imports from'}</span>
-                          <span style={{ ...s.mono, fontWeight: '700', color: '#2c5282', cursor: 'pointer' }}
-                            onClick={() => navigate(`/country/${sc.partner}`)}>{sc.partner}</span>
-                          <span style={{ fontSize: '10px', color: '#4a5568' }}>{sc.partner_name}</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', fontSize: '10px' }}>
-                          <span style={{ fontWeight: '600', color: '#6b46c1' }}>{sc.product || sc.sector?.replace(/_/g, ' ')}</span>
-                          {sc.global_market_share && <span style={{ color: '#975a16' }}>Market share: {(sc.global_market_share * 100).toFixed(0)}%</span>}
-                          {sc.dependency && <span style={{ color: '#c53030' }}>Dependency: {(sc.dependency * 100).toFixed(0)}%</span>}
-                          {sc.criticality && <span style={{ color: riskColor(sc.criticality * 100) }}>Criticality: {(sc.criticality * 100).toFixed(0)}%</span>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {/* Alliances */}
-              {alliances?.length > 0 && (
-                <>
-                  <div style={{ ...s.panelHead, padding: '6px 16px', borderTop: '1px solid #e2e8f0' }}><span style={s.panelTitle}>Alliances & Pacts ({alliances.length})</span></div>
-                  <div style={{ maxHeight: '200px', overflow: 'auto' }}>
-                    {alliances.map((a, i) => (
-                      <div key={i} style={{ ...s.row, gap: '8px' }}>
-                        <span style={{ ...s.mono, fontWeight: '700', color: '#2c5282', cursor: 'pointer' }}
-                          onClick={() => navigate(`/country/${a.partner}`)}>{a.partner}</span>
-                        <span style={{ fontSize: '10px', color: '#4a5568' }}>{a.partner_name}</span>
-                        <span style={{ fontSize: '10px', fontWeight: '600', color: '#2c5282' }}>{a.alliance}</span>
-                        <span style={{ fontSize: '8px', fontWeight: '600', padding: '1px 4px', borderRadius: '2px', background: '#ebf8ff', color: '#2c5282', textTransform: 'uppercase' }}>{a.type?.replace(/_/g, ' ')}</span>
-                        {a.article5 && <span style={{ fontSize: '8px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', background: '#fff5f5', color: '#c53030' }}>ART.5</span>}
-                        {a.year_established && <span style={{ marginLeft: 'auto', ...s.mono, fontSize: '9px', color: '#a0aec0' }}>{a.year_established}</span>}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
             </div>
             <div>
               <div style={{ ...s.panelHead, padding: '6px 16px' }}><span style={s.panelTitle}>Recent News ({news?.length || 0})</span></div>
