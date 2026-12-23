@@ -1,149 +1,185 @@
 # VANTAGE
 
-If you work in threat intelligence, geopolitical risk, or security operations, you already know the problem: the data you need is spread across dozens of sources, most of it unstructured, and by the time you've pulled it together manually the picture has moved on.
+A self-hosted geopolitical and cyber intelligence platform. Ingests 20+ open-source feeds, runs NLP and ML across all of them, and correlates events across domains - so you can see a sanctions escalation, a spike in cyber activity, and an economic stress signal as one connected picture instead of three separate alerts.
 
-Vantage is a self-hosted intelligence platform that does the collection and correlation for you. It continuously ingests from 20+ open-source feeds — GDELT event streams, CISA KEV, MITRE ATT&CK, abuse.ch, OFAC/EU/UN sanctions, World Bank economic data, conflict trackers, commodity prices, and more — then runs NLP and ML across all of it to surface the connections: which bilateral relationships are deteriorating, where escalation patterns are forming, how cyber campaigns map to geopolitical tensions, which economies are under compound stress.
+![Dashboard](docs/screenshot.png)
 
-The result is a single dashboard where you can watch a situation develop across domains — a sanctions escalation that correlates with increased cyber activity against a sector, an economic stress spike in a country already showing conflict event acceleration, a narrative shift in state media that precedes a policy change.
+## Why this exists
 
-Built for analysts and security teams who want their own intelligence capability without paying for a commercial platform or stitching together scripts. Runs on a single machine with Docker. No paid API keys required — everything works with free, public data.
+The data is public. GDELT publishes global event streams every 15 minutes. CISA publishes exploited vulnerabilities daily. The World Bank, OFAC, ACLED, abuse.ch, ReliefWeb - all free, all machine-readable, all updating continuously.
+
+The problem has never been access. It's that no single analyst can watch 20 feeds, run entity extraction on thousands of articles, cluster narratives, score bilateral tensions, detect anomalies, and cross-correlate it all before the picture shifts again.
+
+Vantage does the plumbing. You do the thinking.
 
 ## Get it running
 
 ```bash
-cp .env.example .env        # API keys are optional — see below
+git clone https://github.com/wrightfdante/vantage.git
+cd vantage
+cp .env.example .env
 docker compose up --build -d
 ```
 
-That's it. Open http://localhost:3000 and wait a few minutes for the initial data load.
+Open `http://localhost:3000`. The dashboard populates in about 60-90 seconds. Full NLP enrichment runs in the background over the next few minutes.
 
-**No NVIDIA GPU?** Use the CPU-only override:
+**No NVIDIA GPU?**
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build -d
 ```
-Embeddings will be slower but everything works.
 
-**Production deploy** (nginx frontend, multi-worker backend):
+**Production (nginx + multi-worker):**
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
-Health check: `curl http://localhost:8000/health` returns DB and GPU status.
+Health check: `curl http://localhost:8000/health`
 
-## What it does
+## Data pipeline
 
-The backend runs ~20 scheduled ingestion jobs that pull data continuously:
+Everything flows through four stages: collect raw data, extract structure, analyse patterns, then correlate across domains.
 
-- **GDELT v2** — global event stream, updated every 15 minutes. CAMEO coded events with Goldstein scores, actor/country resolution.
-- **50+ RSS feeds + Google News** — geopolitical news. Each article gets NER (spaCy), sentiment scoring, pressure tagging, and embedding (sentence-transformers).
-- **CISA KEV + NVD + MITRE ATT&CK** — vulnerability and threat actor data.
-- **abuse.ch** — Feodo C2 tracker, URLhaus, MalwareBazaar.
-- **ransomware.live** — active ransomware group tracking.
-- **World Bank** — GDP, inflation, unemployment, debt-to-GDP.
-- **OFAC SDN / EU / UN** — sanctions lists, cross-referenced against country profiles.
-- **UCDP** (or ACLED if you have a key) — armed conflict events.
-- **ReliefWeb** — humanitarian situation reports.
-- **Yahoo Finance** — oil, gold, gas, copper, wheat, corn, major currencies, VIX.
-- **Wikidata** — entity enrichment for political leaders and organisations.
+```mermaid
+flowchart TD
+    subgraph COLLECT["Phase 1 - Collect"]
+        GDELT[GDELT v2 Event Stream]
+        NEWS[50+ RSS Feeds + Google News]
+        CYBER[CISA KEV / abuse.ch / OTX]
+        MITRE[MITRE ATT&CK / NVD]
+        RANSOM[ransomware.live]
+        ECON[World Bank / Yahoo Finance]
+        SANCTIONS[OFAC / EU / UN Sanctions]
+        CONFLICT[ACLED / UCDP Conflict Events]
+        RELIEF[ReliefWeb Reports]
+        WIKI[Wikidata Enrichment]
+    end
 
-The analysis layer runs on top of all that:
+    subgraph NLP["Phase 2 - Extract & Enrich"]
+        NER[Named Entity Recognition<br/><i>spaCy en_core_web_sm</i>]
+        SENT[Sentiment & Pressure Scoring]
+        EMB[Semantic Embeddings<br/><i>all-MiniLM-L6-v2 on GPU</i>]
+        CAMEO[CAMEO Event Coding<br/><i>Goldstein scale scoring</i>]
+        ENTITY[Entity Resolution<br/><i>Leaders, orgs, locations</i>]
+    end
 
-- Bilateral tension index across 140+ country pairs (Goldstein scale + event volume)
-- CAMEO escalation sequence detection (tracks event code trajectories between pairs)
-- Escalation forecasting — multi-factor risk model covering conflict, sanctions, economic stress, news sentiment
-- Economic stress index — GDP/inflation/debt/sanctions composite for 170 countries
-- Cyber risk scoring by country, TTP-based attack campaign clustering
-- Anomaly detection (Isolation Forest), narrative convergence (DBSCAN on embeddings)
-- Cross-domain correlation — links between geopolitical events, economic shifts, and cyber activity
+    subgraph ML["Phase 3 - Analyse"]
+        TENSION[Bilateral Tension Index<br/><i>140+ country pairs</i>]
+        ESCALATION[Escalation Sequence Detection<br/><i>CAMEO trajectory tracking</i>]
+        ANOMALY[Anomaly Detection<br/><i>Isolation Forest</i>]
+        CLUSTER[Narrative Clustering<br/><i>DBSCAN on embeddings</i>]
+        STRESS[Economic Stress Index<br/><i>GDP / inflation / debt / sanctions</i>]
+        CYBERRISK[Cyber Risk Scoring<br/><i>TTP campaign clustering</i>]
+        FORECAST[Escalation Forecasting<br/><i>Multi-factor risk model</i>]
+    end
 
-## Dashboard
+    subgraph CORRELATE["Phase 4 - Correlate"]
+        XDOMAIN[Cross-Domain Correlation Engine]
+        PROFILES[Country Risk Profiles]
+        POLICY[Policy Signal Extraction]
+    end
 
-Six tabs, each built around a different analytical question:
+    COLLECT --> NLP --> ML --> CORRELATE
 
-**OVERVIEW** — What's happening right now? Risk heatmap, commodity ticker, trending situations, conflict map.
+    CORRELATE --> DASH[Dashboard + API]
+```
 
-**INTELLIGENCE** — How are countries relating to each other? Bilateral tensions, geopolitical network graph, sanctions impact, narrative convergence, entity knowledge graph.
+## What's on the dashboard
 
-**COMPARE** — How do these countries stack up? Side-by-side comparison of up to 6 countries across risk dimensions.
+Six views, each built around a different question:
 
-**SECURITY** — What's the cyber picture? Threat actors, CISA KEV vulns, attack campaign clusters by shared TTPs, sector risk matrix, cyber risk by country.
+| Tab | Question it answers |
+|-----|-------------------|
+| **Overview** | What's happening right now? Global risk heatmap, live stats, trending situations, commodity ticker |
+| **Intelligence** | How are countries relating to each other? Bilateral tensions, network graph, sanctions impact, narrative convergence |
+| **Compare** | How do these countries stack up? Side-by-side comparison across risk dimensions (up to 6 countries) |
+| **Security** | What's the cyber picture? Threat actors, KEV vulns, TTP-based campaign clusters, sector risk matrix |
+| **Forecasting** | Where is this heading? Escalation forecasts, CAMEO event sequences, economic stress trends |
+| **Policy** | What are governments doing about it? Diplomatic signals, policy extraction, strategic assessments |
 
-**FORECASTING** — Where is this heading? Escalation forecasts by country, CAMEO event sequences, economic stress index, global pressure landscape. All searchable by country.
+## Data sources
 
-**POLICY** — What are governments doing about it? Policy intelligence extraction, diplomatic signals, strategic assessments.
+All free. No paid API keys required.
+
+| Source | Update frequency | What it provides |
+|--------|-----------------|------------------|
+| GDELT v2 | 15 min | Global event stream - CAMEO coded events with Goldstein scores, actor/country resolution |
+| RSS + Google News | 30 min | Geopolitical news articles from 50+ feeds |
+| CISA KEV | Daily | Known exploited vulnerabilities |
+| NVD | Daily | CVE details and severity scores |
+| MITRE ATT&CK | 2 hrs | Threat actor TTPs and campaign mapping |
+| abuse.ch | 1 hr | Feodo C2 tracker, URLhaus, MalwareBazaar |
+| ransomware.live | 1 hr | Active ransomware group tracking |
+| OFAC / EU / UN | Daily | Sanctions lists, cross-referenced against country profiles |
+| World Bank | Daily | GDP, inflation, unemployment, debt-to-GDP for 170+ countries |
+| Yahoo Finance | 4 hrs | Oil, gold, gas, copper, wheat, corn, major currencies, VIX |
+| ACLED / UCDP | Daily | Armed conflict events (ACLED requires free API key, UCDP is the fallback) |
+| ReliefWeb | 2 hrs | Humanitarian situation reports |
+| Wikidata | Daily | Entity enrichment for political leaders and organisations |
 
 ## Optional API keys
 
-The platform works without any keys. These add extra coverage:
+The platform works without any keys. These add extra coverage if you have them:
 
 | Source | Env var | What you get |
 |--------|---------|--------------|
 | [AlienVault OTX](https://otx.alienvault.com) (free) | `VANTAGE_OTX_API_KEY` | Threat pulse data, additional IOCs |
 | [VirusTotal](https://www.virustotal.com) | `VANTAGE_VT_API_KEY` | Livehunt notifications, file/URL analysis |
-| [ACLED](https://acleddata.com) | `VANTAGE_ACLED_API_KEY` + `VANTAGE_ACLED_EMAIL` | Better conflict data (falls back to UCDP without it) |
-
-Add keys to your `.env` file. See `.env.example` for all configurable settings including scheduling intervals and ML model choices.
+| [ACLED](https://acleddata.com) | `VANTAGE_ACLED_API_KEY` + `VANTAGE_ACLED_EMAIL` | Better conflict data (falls back to UCDP) |
 
 ## Architecture
 
-Three containers: PostgreSQL 17, FastAPI backend (CUDA 12.6 or CPU), React frontend (Vite dev or nginx prod).
+Three containers: **PostgreSQL 17**, **FastAPI backend** (CUDA 12.6 or CPU), **React frontend** (Vite dev or nginx prod).
 
-The backend does two things: serves the API and runs the scheduler. The scheduler fires ingestion and analysis jobs on configurable intervals (see `config.py`). First run seeds country data, conflict zones, diplomatic alignments, then kicks off all ingestion jobs sequentially.
+The backend serves the REST API and runs an APScheduler instance with 25+ recurring jobs. On first boot, it seeds reference data (countries, conflict zones, diplomatic alignments, political leaders), fetches all sources concurrently, runs a quick analysis pass, then hands off to the scheduler for continuous NLP and deep analysis.
 
-ML stack: spaCy for NER, sentence-transformers (`all-MiniLM-L6-v2`) for embeddings, scikit-learn for anomaly detection and clustering, PyTorch for GPU-accelerated inference. The embedding model runs on GPU if available, CPU otherwise — no code changes needed.
+**ML stack:** spaCy for NER, sentence-transformers (`all-MiniLM-L6-v2`) for embeddings, scikit-learn for anomaly detection and clustering, PyTorch for GPU-accelerated inference. The embedding model runs on GPU if available, CPU otherwise - no config changes needed.
 
-Data model: ~32 PostgreSQL tables. Schema is created automatically on first boot via SQLAlchemy `create_all`. No migrations framework — if you're doing schema changes, it's a fresh DB or manual ALTER.
+**Data model:** ~32 PostgreSQL tables, auto-created on first boot via SQLAlchemy. No migration framework - it's a fresh DB or manual ALTER.
 
 ## Hardware
 
-Works on anything that can run Docker. GPU is optional.
+Works on anything that runs Docker. GPU is optional.
 
-A machine with 8+ cores, 16GB RAM, and an NVIDIA GPU with 6GB+ VRAM will run everything comfortably. A 4-core/8GB machine without a GPU will work but embeddings will be slow on the first load.
+| | Comfortable | Minimum |
+|-|-------------|---------|
+| CPU | 8+ cores | 4 cores |
+| RAM | 16 GB | 8 GB |
+| GPU | NVIDIA 6GB+ VRAM | None (CPU fallback) |
 
 ## Troubleshooting
 
-**Nothing shows on the dashboard** — First boot takes a few minutes to ingest data. Watch `docker compose logs -f backend` for progress. You'll see ingestion jobs completing one by one.
+**Dashboard empty on first load** - Wait 60-90 seconds. Watch progress with `docker compose logs -f backend`.
 
-**Backend keeps restarting** — Check `docker compose logs backend | grep -i error`. Usually a DB connection race (the healthcheck should handle this, but sometimes the initial schema creation is slow).
+**Backend restarting** - Usually a DB connection race. Check `docker compose logs backend | grep -i error`. The healthcheck retries handle most cases.
 
-**GPU not picking up** — You need `nvidia-container-toolkit` installed on the host. Or just use the CPU compose override.
+**GPU not detected** - Install `nvidia-container-toolkit` on the host, or use the CPU compose override.
 
-**Blank page after editing frontend** — `docker compose restart frontend`. Vite's HMR cache gets stale sometimes.
+**ransomware.live 429s** - Rate limiting. Harmless - succeeds on the next scheduled run.
 
-**ransomware.live 429s** — Rate limiting. Harmless — it'll succeed on the next scheduled run.
-
-## Project structure
+## Project layout
 
 ```
 backend/
-  api/routes.py          — all API endpoints (~4000 lines, one file)
-  analysis/              — ML and analytical engines
-    bilateral_tension.py — country-pair tension index + sanctions impact
-    geopolitical_intel.py — CAMEO escalation sequence detection
-    economic_intel.py    — economic stress, trade disruption, sanctions analysis
-    cyber_intel.py       — threat landscape, campaign clustering, cyber risk
-    ml_engine.py         — forecasting, correlations, anomaly, narratives
-    correlation.py       — cross-domain pattern detection
-    anomaly.py           — Isolation Forest anomaly detection
-    country_profiles.py  — composite country risk profiles
-  ingestion/             — data source connectors and scheduler
-    scheduler.py         — APScheduler job definitions + initial ingestion
-    gdelt.py             — GDELT v2 event stream
-    news_pipeline.py     — RSS/Google News ingestion + NLP
-    cyber_feeds.py       — CISA, abuse.ch, OTX
-    cyber_intel.py       — MITRE ATT&CK, ransomware.live, NVD, VT
-    sanctions.py         — OFAC/EU/UN sanctions lists
-    conflict_data.py     — ACLED/UCDP conflict events
-    economic.py          — World Bank indicators
-    fred_data.py         — commodity prices, currencies, VIX via yfinance
-    reliefweb.py         — humanitarian reports
-    ...
-  models/                — SQLAlchemy ORM models
+  api/routes.py            - REST API endpoints
+  analysis/                - ML and analytical engines
+    bilateral_tension.py   - country-pair tension index
+    geopolitical_intel.py  - CAMEO escalation detection
+    economic_intel.py      - economic stress analysis
+    cyber_intel.py         - threat landscape, campaign clustering
+    ml_engine.py           - forecasting, correlations, anomalies
+    correlation.py         - cross-domain pattern detection
+    anomaly.py             - Isolation Forest
+    country_profiles.py    - composite risk profiles
+  ingestion/               - data source connectors
+    scheduler.py           - APScheduler job definitions
+    gdelt.py, news_pipeline.py, cyber_feeds.py, sanctions.py,
+    conflict_data.py, economic.py, fred_data.py, reliefweb.py, ...
+  models/                  - SQLAlchemy ORM (~32 tables)
 frontend/
-  src/pages/Analysis.jsx — main analysis dashboard (~3000 lines)
-  src/pages/             — country pages, explore, cyber, conflicts, etc.
-config.py                — all settings with VANTAGE_ env prefix
-docker-compose.yml       — default (GPU) compose
-docker-compose.cpu.yml   — CPU-only override
-docker-compose.prod.yml  — production override (nginx + workers)
+  src/App.jsx              - main layout and routing
+  src/pages/               - dashboard views
+config.py                  - all settings (VANTAGE_ env prefix)
+docker-compose.yml         - default (GPU)
+docker-compose.cpu.yml     - CPU-only override
+docker-compose.prod.yml    - production override
 ```

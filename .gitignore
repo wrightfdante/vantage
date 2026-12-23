@@ -7,8 +7,9 @@ dist/
 .vite/
 *.egg-info/
 
-# Screenshots (dev/debug artifacts)
+# Screenshots (dev/debug artifacts, except docs/)
 *.png
+!docs/*.png
 screenshots/
 
 # ML model artifacts
