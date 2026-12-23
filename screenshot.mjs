@@ -18,10 +18,12 @@ if (loginForm) {
   }
 }
 
-await page.goto('http://localhost:3000/conflicts');
+const target = process.argv[2] || '/conflicts';
+const outfile = process.argv[3] || 'conflict-map.png';
+await page.goto(`http://localhost:3000${target}`);
 await page.waitForTimeout(6000);
 
-await page.screenshot({ path: 'conflict-map.png', fullPage: false });
+await page.screenshot({ path: outfile, fullPage: false });
 console.log('Screenshot saved to conflict-map.png');
 
 await browser.close();

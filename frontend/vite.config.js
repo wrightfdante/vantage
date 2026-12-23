@@ -11,4 +11,16 @@ export default defineConfig({
       '/health': 'http://backend:8000',
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-leaflet': ['leaflet', 'react-leaflet'],
+          'vendor-charts': ['recharts'],
+          'vendor-maps': ['react-simple-maps', 'd3-geo', 'topojson-client'],
+        },
+      },
+    },
+  },
 })

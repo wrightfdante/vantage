@@ -712,17 +712,13 @@ export default function ConflictsPage() {
   useEffect(() => {
     if (conflicts.length === 0) return
     setAllEventsLoading(true)
-    Promise.all(
-      conflicts.map(c =>
-        fetch(`/api/conflicts/${c.id}/events?days=${daysBack}&limit=200`)
-          .then(r => r.json())
-          .then(data => (data.events || []).map(ev => ({ ...ev, _conflictId: c.id, _conflictName: c.name, _conflictType: c.type })))
-          .catch(() => [])
-      )
-    ).then(results => {
-      setAllEvents(results.flat())
-      setAllEventsLoading(false)
-    })
+    fetch(`/api/conflicts/all-events?days=${daysBack}&limit=200`)
+      .then(r => r.json())
+      .then(data => {
+        setAllEvents(Array.isArray(data) ? data : [])
+        setAllEventsLoading(false)
+      })
+      .catch(() => { setAllEvents([]); setAllEventsLoading(false) })
   }, [conflicts, daysBack])
 
   useEffect(() => {

@@ -1136,6 +1136,60 @@ def _is_noise_conflict_event(event) -> bool:
     return False
 
 
+@router.get("/conflicts/all-events")
+def get_all_conflict_events(
+    days: int = Query(default=30, le=365),
+    limit: int = Query(default=200, le=500),
+    db: Session = Depends(get_db),
+):
+    zones = db.query(ConflictZone).all()
+    start = datetime.now(timezone.utc) - timedelta(days=days)
+
+    country_to_zones = {}
+    for z in zones:
+        if z.conflict_type == 'cyber_conflict':
+            continue
+        for cc in (z.countries_involved or []):
+            country_to_zones.setdefault(cc, []).append(z)
+
+    if not country_to_zones:
+        return []
+
+    events = (
+        db.query(ConflictEvent)
+        .filter(
+            ConflictEvent.country_code.in_(list(country_to_zones.keys())),
+            ConflictEvent.event_date >= start,
+            ConflictEvent.event_type.notin_(['protest', 'riot']),
+        )
+        .order_by(desc(ConflictEvent.event_date))
+        .limit(limit * len(zones))
+        .all()
+    )
+
+    result = []
+    for e in events:
+        if _is_noise_conflict_event(e):
+            continue
+        matched_zones = country_to_zones.get(e.country_code, [])
+        z = matched_zones[0] if matched_zones else None
+        if not z:
+            continue
+        result.append({
+            "id": e.id, "date": e.event_date.isoformat(),
+            "country": e.country_code, "type": e.event_type,
+            "sub_type": e.sub_event_type,
+            "actor1": e.actor1, "actor2": e.actor2,
+            "fatalities": e.fatalities,
+            "fatalities_civilians": e.fatalities_civilians,
+            "location": e.location_name,
+            "lat": e.latitude, "lon": e.longitude,
+            "notes": e.notes,
+            "_conflictId": z.id, "_conflictName": z.name, "_conflictType": z.conflict_type,
+        })
+    return result
+
+
 @router.get("/conflicts/{conflict_id}/events")
 def get_conflict_events(
     conflict_id: int,
@@ -1538,21 +1592,35 @@ def explore_stories(
         NewsCluster.latest_article_date >= start,
     ).all()
 
+    if not clusters:
+        cluster_articles_map = {}
+    else:
+        cluster_ids = [cl.id for cl in clusters]
+        all_links = db.query(NewsClusterArticle).filter(
+            NewsClusterArticle.cluster_id.in_(cluster_ids),
+        ).all()
+        cluster_to_article_ids = {}
+        all_article_ids_needed = set()
+        for lnk in all_links:
+            cluster_to_article_ids.setdefault(lnk.cluster_id, []).append(lnk.article_id)
+            all_article_ids_needed.add(lnk.article_id)
+        all_articles_by_id = {}
+        if all_article_ids_needed:
+            for a in db.query(NewsArticle).filter(NewsArticle.id.in_(all_article_ids_needed)).all():
+                all_articles_by_id[a.id] = a
+        cluster_articles_map = {
+            cid: [all_articles_by_id[aid] for aid in aids if aid in all_articles_by_id]
+            for cid, aids in cluster_to_article_ids.items()
+        }
+
     stories = []
     seen_article_ids = set()
 
     for cl in clusters:
-        links = db.query(NewsClusterArticle).filter(
-            NewsClusterArticle.cluster_id == cl.id,
-        ).all()
-        article_ids = [lnk.article_id for lnk in links]
-        if not article_ids:
-            continue
-        articles = db.query(NewsArticle).filter(
-            NewsArticle.id.in_(article_ids),
-        ).all()
+        articles = cluster_articles_map.get(cl.id, [])
         if not articles:
             continue
+        article_ids = [a.id for a in articles]
 
         if type and not any(a.event_type == type for a in articles):
             continue
@@ -1747,7 +1815,28 @@ def explore_situations(
     clusters = db.query(NewsCluster).filter(
         NewsCluster.latest_article_date >= start,
         NewsCluster.article_count >= 2,
-    ).all()
+    ).order_by(desc(NewsCluster.article_count)).limit(100).all()
+
+    if not clusters:
+        sit_articles_map = {}
+    else:
+        sit_cluster_ids = [cl.id for cl in clusters]
+        sit_links = db.query(NewsClusterArticle).filter(
+            NewsClusterArticle.cluster_id.in_(sit_cluster_ids),
+        ).all()
+        sit_cid_to_aids = {}
+        sit_all_aids = set()
+        for lnk in sit_links:
+            sit_cid_to_aids.setdefault(lnk.cluster_id, []).append(lnk.article_id)
+            sit_all_aids.add(lnk.article_id)
+        sit_all_articles = {}
+        if sit_all_aids:
+            for a in db.query(NewsArticle).filter(NewsArticle.id.in_(sit_all_aids)).all():
+                sit_all_articles[a.id] = a
+        sit_articles_map = {
+            cid: [sit_all_articles[aid] for aid in aids if aid in sit_all_articles]
+            for cid, aids in sit_cid_to_aids.items()
+        }
 
     situations = []
     for cl in clusters:
@@ -1757,14 +1846,7 @@ def explore_situations(
 
         articles_per_hour = (cl.article_count or 1) / hours_active
 
-        # Get articles for sentiment breakdown and entity extraction
-        links = db.query(NewsClusterArticle).filter(
-            NewsClusterArticle.cluster_id == cl.id,
-        ).all()
-        article_ids = [lnk.article_id for lnk in links]
-        articles = db.query(NewsArticle).filter(
-            NewsArticle.id.in_(article_ids),
-        ).all() if article_ids else []
+        articles = sit_articles_map.get(cl.id, [])
 
         pos = sum(1 for a in articles if (a.sentiment_score or 0) > 0.2)
         neg = sum(1 for a in articles if (a.sentiment_score or 0) < -0.2)

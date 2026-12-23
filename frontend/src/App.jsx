@@ -167,49 +167,44 @@ export default function App() {
   }, [news])
 
   const fetchData = async () => {
-    try {
-      const [dRes, aRes, tRes, hRes, cRes, nRes, cfRes, tlRes] = await Promise.all([
-        fetch('/api/dashboard'), fetch('/api/alerts?days=3&limit=30'),
-        fetch('/api/cyber?days=3&limit=30'), fetch('/api/heatmap'),
-        fetch('/api/countries'), fetch(`/api/news?days=${timeRange}&limit=30`),
-        fetch('/api/conflicts?status=active_combat'),
-        fetch(`/api/timeline?days=${timeRange}`),
-      ])
-      const ensureArray = v => Array.isArray(v) ? v : []
-      setDashboard(await dRes.json().catch(() => null))
-      setAlerts(ensureArray(await aRes.json().catch(() => [])))
-      setThreats(ensureArray(await tRes.json().catch(() => [])))
-      setHeatmap(ensureArray(await hRes.json().catch(() => [])))
-      setCountries(ensureArray(await cRes.json().catch(() => [])))
-      setNews(ensureArray(await nRes.json().catch(() => [])))
-      setConflicts(ensureArray(await cfRes.json().catch(() => [])))
-      setTimeline(ensureArray(await tlRes.json().catch(() => [])))
-      setLastUpdate(new Date())
-    } catch (e) { console.error(e) }
-    try {
-      const [spRes, catRes, sitRes] = await Promise.all([
-        fetch('/api/stats/sparklines'),
-        fetch('/api/explore/categories'),
-        fetch('/api/explore/situations'),
-      ])
-      if (spRes.ok) setSparklines(await spRes.json())
-      if (catRes.ok) setCategories(await catRes.json())
-      if (sitRes.ok) setSituations(await sitRes.json())
-    } catch (e) { /* graceful fallback */ }
-    try {
-      const [corrRes, polRes, crRes] = await Promise.all([
-        fetch('/api/correlations?limit=20'),
-        fetch('/api/political/overview'),
-        fetch('/api/compound-risks'),
-      ])
-      if (corrRes.ok) setCorrelations(await corrRes.json())
-      if (polRes.ok) setPoliticalOverview(await polRes.json())
-      if (crRes.ok) setCompoundRisks(await crRes.json())
-    } catch (e) { /* graceful fallback */ }
-    try {
-      const escRes = await fetch('/api/analysis/escalation-forecast')
-      if (escRes.ok) setEscalation(await escRes.json())
-    } catch (e) { /* graceful fallback */ }
+    const ensureArray = v => Array.isArray(v) ? v : []
+    const safeJson = (p) => p.then(r => r.ok ? r.json() : null).catch(() => null)
+
+    const results = await Promise.all([
+      safeJson(fetch('/api/dashboard')),
+      safeJson(fetch('/api/alerts?days=3&limit=30')),
+      safeJson(fetch('/api/cyber?days=3&limit=30')),
+      safeJson(fetch('/api/heatmap')),
+      safeJson(fetch('/api/countries')),
+      safeJson(fetch(`/api/news?days=${timeRange}&limit=30`)),
+      safeJson(fetch('/api/conflicts?status=active_combat')),
+      safeJson(fetch(`/api/timeline?days=${timeRange}`)),
+      safeJson(fetch('/api/stats/sparklines')),
+      safeJson(fetch('/api/explore/categories')),
+      safeJson(fetch('/api/explore/situations')),
+      safeJson(fetch('/api/correlations?limit=20')),
+      safeJson(fetch('/api/political/overview')),
+      safeJson(fetch('/api/compound-risks')),
+      safeJson(fetch('/api/analysis/escalation-forecast')),
+    ])
+
+    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, corr, pol, cr, esc] = results
+    if (d) setDashboard(d)
+    setAlerts(ensureArray(a))
+    setThreats(ensureArray(t))
+    setHeatmap(ensureArray(h))
+    setCountries(ensureArray(c))
+    setNews(ensureArray(n))
+    setConflicts(ensureArray(cf))
+    setTimeline(ensureArray(tl))
+    setLastUpdate(new Date())
+    if (sp) setSparklines(sp)
+    if (cat) setCategories(cat)
+    if (sit) setSituations(sit)
+    if (corr) setCorrelations(corr)
+    if (pol) setPoliticalOverview(pol)
+    if (cr) setCompoundRisks(cr)
+    if (esc) setEscalation(esc)
   }
 
   const handleSearch = q => {
