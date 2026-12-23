@@ -722,8 +722,9 @@ def _strip_html(text: str) -> str:
 # NLP processing
 # ---------------------------------------------------------------------------
 
-def process_unprocessed_articles(batch_size: int = 200) -> int:
+def process_unprocessed_articles(batch_size: int = 100) -> int:
     """Run NER, classification, sentiment on unprocessed articles."""
+    import time
     db: Session = SessionLocal()
     nlp = _get_nlp()
     total_processed = 0
@@ -744,11 +745,12 @@ def process_unprocessed_articles(batch_size: int = 200) -> int:
                     _process_single_article(article, nlp, db)
                 except Exception as e:
                     logger.error(f"Error processing article {article.id}: {e}")
-                    article.processed = True  # mark to avoid retry loop
+                    article.processed = True
 
             db.commit()
             total_processed += len(articles)
             logger.info(f"NLP batch processed: {total_processed} articles so far")
+            time.sleep(0.5)
 
     except Exception as e:
         logger.error(f"Batch processing error: {e}")

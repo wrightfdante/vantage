@@ -495,11 +495,11 @@ async def run_initial_ingestion():
     )
     logger.info("Phase 2 complete: all data sources ingested")
 
-    # Phase 3: NLP + Analysis (needs ingested data)
+    # Phase 3: Analysis + NLP concurrently (NLP is slow, don't let it block analysis)
     from backend.ingestion.news_pipeline import run_news_nlp
-    await run_news_nlp()
-    await _run_entity_extraction()
     await asyncio.gather(
+        run_news_nlp(),
+        _run_entity_extraction(),
         _run_anomaly(),
         _run_correlation(),
         _run_profiles(),
