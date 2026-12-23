@@ -128,20 +128,20 @@ export default function AnalysisPage() {
 
   // ML Intelligence state
   const [mlCorrs, setMlCorrs] = useState(null)
-  const [mlNarratives, setMlNarratives] = useState(null)
+  const [mlNarratives, setMlNarratives] = useState([])
   const [mlCountry, setMlCountry] = useState(searchParams.get('country') || '')
   const [mlTypeFilter, setMlTypeFilter] = useState(searchParams.get('type') || '')
   const [mlExpanded, setMlExpanded] = useState(null)
   const [mlLoading, setMlLoading] = useState(false)
   const [mlAnomalies, setMlAnomalies] = useState(null)
-  const [mlMomentum, setMlMomentum] = useState(null)
+  const [mlMomentum, setMlMomentum] = useState([])
   const [mlCrossDomain, setMlCrossDomain] = useState(null)
   const [mlEntityRels, setMlEntityRels] = useState(null)
-  const [bilateralTensions, setBilateralTensions] = useState(null)
+  const [bilateralTensions, setBilateralTensions] = useState([])
   const [threatLandscape, setThreatLandscape] = useState(null)
-  const [attackCampaigns, setAttackCampaigns] = useState(null)
+  const [attackCampaigns, setAttackCampaigns] = useState([])
   const [cyberRisk, setCyberRiskData] = useState(null)
-  const [sanctionsImpact, setSanctionsImpact] = useState(null)
+  const [sanctionsImpact, setSanctionsImpact] = useState([])
   const [kevVulns, setKevVulns] = useState(null)
   const [mlGeoNetwork, setMlGeoNetwork] = useState(null)
   const [commodityPrices, setCommodityPrices] = useState(null)
@@ -181,36 +181,35 @@ export default function AnalysisPage() {
 
   const loadIntelData = useCallback(() => {
     setMlLoading(true)
-    Promise.all([
-      fetch('/api/correlations?limit=500').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/narratives?limit=200').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/anomalies').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/sentiment-momentum').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/cross-domain-patterns').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/entity-relationships?limit=300').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/bilateral-tensions?days=180').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/threat-landscape').then(r => r.json()).catch(() => ({})),
-      fetch('/api/analysis/attack-campaigns').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/cyber-risk').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/sanctions-impact').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/exploited-vulnerabilities').then(r => r.json()).catch(() => []),
-      fetch('/api/analysis/geopolitical-network').then(r => r.json()).catch(() => ({ nodes: [], edges: [] })),
-    ]).then(([corrs, narr, anom, mom, xdom, erels, tensions, tl, campaigns, crisk, sanctions, kev, geoNet]) => {
-      setMlCorrs(Array.isArray(corrs) ? corrs : [])
-      setMlNarratives(Array.isArray(narr) ? narr : [])
-      setMlAnomalies(Array.isArray(anom) ? anom : [])
-      setMlMomentum(Array.isArray(mom) ? mom : [])
-      setMlCrossDomain(Array.isArray(xdom) ? xdom : [])
-      setMlEntityRels(Array.isArray(erels) ? erels : [])
-      setBilateralTensions(Array.isArray(tensions) ? tensions : [])
-      setThreatLandscape(tl && typeof tl === 'object' ? tl : {})
-      setAttackCampaigns(Array.isArray(campaigns) ? campaigns : [])
-      setCyberRiskData(Array.isArray(crisk) ? crisk : [])
-      setSanctionsImpact(Array.isArray(sanctions) ? sanctions : [])
-      setKevVulns(Array.isArray(kev) ? kev : [])
+    const safeJson = (p, fallback) => p.then(r => r.ok ? r.json() : fallback).catch(() => fallback)
+    const arr = (v) => Array.isArray(v) ? v : []
+
+    const fast = Promise.all([
+      safeJson(fetch('/api/correlations?limit=500'), []),
+      safeJson(fetch('/api/analysis/anomalies'), []),
+      safeJson(fetch('/api/analysis/cross-domain-patterns'), []),
+      safeJson(fetch('/api/analysis/entity-relationships?limit=300'), []),
+      safeJson(fetch('/api/analysis/cyber-risk'), []),
+      safeJson(fetch('/api/analysis/exploited-vulnerabilities'), []),
+      safeJson(fetch('/api/analysis/geopolitical-network'), { nodes: [], edges: [] }),
+      safeJson(fetch('/api/analysis/threat-landscape'), {}),
+    ]).then(([corrs, anom, xdom, erels, crisk, kev, geoNet, tl]) => {
+      setMlCorrs(arr(corrs))
+      setMlAnomalies(arr(anom))
+      setMlCrossDomain(arr(xdom))
+      setMlEntityRels(arr(erels))
+      setCyberRiskData(arr(crisk))
+      setKevVulns(arr(kev))
       setMlGeoNetwork(geoNet && geoNet.nodes ? geoNet : { nodes: [], edges: [] })
+      setThreatLandscape(tl && typeof tl === 'object' ? tl : {})
       setMlLoading(false)
     })
+
+    safeJson(fetch('/api/analysis/bilateral-tensions?days=180'), []).then(v => setBilateralTensions(arr(v)))
+    safeJson(fetch('/api/analysis/sentiment-momentum'), []).then(v => setMlMomentum(arr(v)))
+    safeJson(fetch('/api/analysis/narratives?limit=200'), []).then(v => setMlNarratives(arr(v)))
+    safeJson(fetch('/api/analysis/attack-campaigns'), []).then(v => setAttackCampaigns(arr(v)))
+    safeJson(fetch('/api/analysis/sanctions-impact'), []).then(v => setSanctionsImpact(arr(v)))
   }, [])
 
   useEffect(() => {
@@ -758,13 +757,13 @@ export default function AnalysisPage() {
                           <div key={wi} style={{ flex: 1, height: '22px', borderRadius: '3px',
                             background: avg < -0.2 ? '#c53030' : avg < -0.05 ? '#fc8181' : avg > 0.2 ? '#276749' : avg > 0.05 ? '#68d391' : '#cbd5e0',
                             opacity: 0.5 + wi * 0.25, position: 'relative' }}>
-                            <div style={{ fontSize: '9px', textAlign: 'center', lineHeight: '22px', color: '#fff', fontWeight: '700', fontFamily: 'monospace' }}>{avg.toFixed(2)}</div>
+                            <div style={{ fontSize: '9px', textAlign: 'center', lineHeight: '22px', color: '#fff', fontWeight: '700', fontFamily: 'monospace' }}>{(avg ?? 0).toFixed(2)}</div>
                           </div>
                         ))}
                       </div>
                       <div style={{ display: 'flex', gap: '16px', fontSize: '10px' }}>
-                        <span style={{ color: '#4a5568' }}>velocity: <b style={{ fontSize: '12px', fontFamily: 'monospace', color: m.velocity < 0 ? '#c53030' : '#276749' }}>{m.velocity > 0 ? '+' : ''}{m.velocity.toFixed(3)}</b></span>
-                        <span style={{ color: '#4a5568' }}>accel: <b style={{ fontSize: '12px', fontFamily: 'monospace', color: m.acceleration < 0 ? '#c53030' : '#276749' }}>{m.acceleration > 0 ? '+' : ''}{m.acceleration.toFixed(3)}</b></span>
+                        <span style={{ color: '#4a5568' }}>velocity: <b style={{ fontSize: '12px', fontFamily: 'monospace', color: (m.velocity || 0) < 0 ? '#c53030' : '#276749' }}>{(m.velocity || 0) > 0 ? '+' : ''}{(m.velocity || 0).toFixed(3)}</b></span>
+                        <span style={{ color: '#4a5568' }}>accel: <b style={{ fontSize: '12px', fontFamily: 'monospace', color: (m.acceleration || 0) < 0 ? '#c53030' : '#276749' }}>{(m.acceleration || 0) > 0 ? '+' : ''}{(m.acceleration || 0).toFixed(3)}</b></span>
                       </div>
                     </div>
                   )
@@ -811,7 +810,7 @@ export default function AnalysisPage() {
                 {[
                   { label: 'Highest Risk', value: heatmapRows[0]?.code, sub: heatmapRows[0]?.name, color: '#c53030' },
                   { label: 'Most Domains', value: Math.max(...heatmapRows.map(r => Object.keys(r.types).length)), sub: 'correlation types', color: '#6b46c1' },
-                  { label: 'Avg Strength', value: `${(heatmapRows.reduce((s, r) => s + r.avgStrength, 0) / heatmapRows.length * 100).toFixed(0)}%`, sub: 'across all', color: '#2c5282' },
+                  { label: 'Avg Strength', value: `${(heatmapRows.length ? (heatmapRows.reduce((s, r) => s + r.avgStrength, 0) / heatmapRows.length * 100) : 0).toFixed(0)}%`, sub: 'across all', color: '#2c5282' },
                   { label: 'Critical', value: heatmapRows.filter(r => r.strongTypes >= 4).length, sub: 'countries 4+ domains', color: '#dd6b20' },
                 ].map((stat, si) => (
                   <div key={si} style={{ flex: 1, padding: '10px 16px', borderRight: si < 3 ? '1px solid #edf2f7' : 'none', textAlign: 'center' }}>
@@ -892,7 +891,7 @@ export default function AnalysisPage() {
                 {[
                   { label: 'Escalating', value: escalating.length, color: '#c53030' },
                   { label: 'Hostile', value: hostile.length, color: '#dd6b20' },
-                  { label: 'Avg Tension', value: `${(tensions.reduce((s, t) => s + t.tension_index, 0) / tensions.length * 100).toFixed(0)}%`, color: '#6b46c1' },
+                  { label: 'Avg Tension', value: `${(tensions.length ? (tensions.reduce((s, t) => s + t.tension_index, 0) / tensions.length * 100) : 0).toFixed(0)}%`, color: '#6b46c1' },
                   { label: 'Pairs', value: tensions.length, color: '#2c5282' },
                 ].map((stat, si) => (
                   <div key={si} style={{ flex: 1, padding: '8px 16px', borderRight: si < 3 ? '1px solid #edf2f7' : 'none', textAlign: 'center' }}>
@@ -932,7 +931,7 @@ export default function AnalysisPage() {
                               </div>
                               <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '10px',
                                 color: t.tension_index >= 0.7 ? '#c53030' : t.tension_index >= 0.4 ? '#dd6b20' : '#38a169' }}>
-                                {(t.tension_index * 100).toFixed(0)}
+                                {((t.tension_index || 0) * 100).toFixed(0)}
                               </span>
                             </div>
                           </td>
@@ -1239,7 +1238,7 @@ export default function AnalysisPage() {
                               background: p.max_similarity >= 0.9 ? '#fff5f5' : p.max_similarity >= 0.8 ? '#fffff0' : '#f0fff4',
                               color: p.max_similarity >= 0.9 ? '#c53030' : p.max_similarity >= 0.8 ? '#dd6b20' : '#38a169',
                               border: `1px solid ${p.max_similarity >= 0.9 ? '#fc818180' : p.max_similarity >= 0.8 ? '#f6ad5580' : '#68d39180'}` }}>
-                              {(p.max_similarity * 100).toFixed(0)}%
+                              {((p.max_similarity || 0) * 100).toFixed(0)}%
                             </span>
                             <span style={{ fontSize: '9px', color: '#718096', fontWeight: '600' }}>{p.link_count} linked articles</span>
                             {(p.categories || []).slice(0, 3).map((cat, ci) => (
@@ -1248,7 +1247,7 @@ export default function AnalysisPage() {
                           </div>
                           {(p.examples || []).slice(0, 2).map((ex, ei) => (
                             <div key={ei} style={{ display: 'flex', gap: '6px', fontSize: '9px', color: '#4a5568', marginLeft: '16px', marginTop: '3px' }}>
-                              <span style={{ color: '#a0aec0', flexShrink: 0, fontFamily: 'monospace', fontWeight: '600' }}>{(ex.similarity * 100).toFixed(0)}%</span>
+                              <span style={{ color: '#a0aec0', flexShrink: 0, fontFamily: 'monospace', fontWeight: '600' }}>{((ex.similarity || 0) * 100).toFixed(0)}%</span>
                               <span style={{ flex: 1 }}>{(ex.article_a?.title || '').substring(0, 70)}</span>
                               <span style={{ color: '#a0aec0', flexShrink: 0 }}>&harr;</span>
                               <span style={{ flex: 1 }}>{(ex.article_b?.title || '').substring(0, 70)}</span>
@@ -1357,7 +1356,7 @@ export default function AnalysisPage() {
                               <span style={{ color: '#718096' }}>{d.articles} articles</span>
                               {d.escalating > 0 && <span style={{ color: '#c53030', fontWeight: '700' }}>{d.escalating} escalating</span>}
                               <span style={{ fontFamily: 'monospace', fontWeight: '700', color: sentColor }}>
-                                {d.avgSent > 0 ? '+' : ''}{d.avgSent.toFixed(2)}
+                                {(d.avgSent || 0) > 0 ? '+' : ''}{(d.avgSent || 0).toFixed(2)}
                               </span>
                             </div>
                           </div>

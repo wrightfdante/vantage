@@ -42,6 +42,21 @@ CAMEO_TENSION: dict[str, float] = {
     "20": 1.0,    # Use unconventional mass violence
 }
 
+_NATO = {'USA','GBR','FRA','DEU','ITA','ESP','CAN','NLD','BEL','NOR','DNK','PRT','ISL','LUX','TUR','GRC','POL','CZE','HUN','SVK','SVN','EST','LVA','LTU','HRV','BGR','ROU','MNE','MKD','ALB','FIN','SWE'}
+_EU = {'FRA','DEU','ITA','ESP','NLD','BEL','LUX','AUT','PRT','GRC','IRL','FIN','SWE','DNK','POL','CZE','SVK','HUN','SVN','EST','LVA','LTU','HRV','BGR','ROU','CYP','MLT'}
+_FIVE_EYES = {'USA','GBR','CAN','AUS','NZL'}
+
+
+def _alliance_bias(c1: str, c2: str) -> float:
+    pair = {c1, c2}
+    if pair <= _FIVE_EYES:
+        return -0.25
+    if pair <= _NATO:
+        return -0.20
+    if pair <= _EU:
+        return -0.18
+    return 0.0
+
 
 def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
     """
@@ -196,7 +211,7 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
         # --- Compute composite tension index ---
         results = []
         for (c1, c2), data in pairs.items():
-            if data["event_count"] < 3 and data["sanctions"] < 20 and len(data["news_sentiments"]) < 3:
+            if data["event_count"] < 10 and data["sanctions"] < 20 and len(data["news_sentiments"]) < 5:
                 continue
 
             # CAMEO tension score (0-1): average of CAMEO tension values, shifted to 0-1
@@ -234,6 +249,12 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
                 0.15 * conflict_score +
                 0.10 * sanctions_score
             )
+
+            tension_index += _alliance_bias(c1, c2)
+            tension_index = max(0.0, min(1.0, tension_index))
+
+            if data["event_count"] < 15:
+                tension_index = min(0.5, tension_index)
 
             # Classify relationship
             if tension_index >= 0.6:

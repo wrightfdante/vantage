@@ -2338,6 +2338,8 @@ def track_narratives(days: int = 14) -> list[dict[str, Any]]:
         current_clusters = (
             db.query(NewsCluster)
             .filter(NewsCluster.created_at >= current_start)
+            .order_by(NewsCluster.article_count.desc())
+            .limit(200)
             .all()
         )
         prev_clusters = (
@@ -2346,45 +2348,51 @@ def track_narratives(days: int = 14) -> list[dict[str, Any]]:
                 NewsCluster.created_at >= prev_start,
                 NewsCluster.created_at < current_start,
             )
+            .order_by(NewsCluster.article_count.desc())
+            .limit(200)
             .all()
         )
 
         if not current_clusters:
             return narratives
 
-        def _cluster_centroid(cluster: NewsCluster) -> np.ndarray | None:
-            links = (
-                db.query(NewsClusterArticle)
-                .filter(NewsClusterArticle.cluster_id == cluster.id)
-                .all()
-            )
-            if not links:
-                return None
-            article_ids = [l.article_id for l in links]
-            articles = (
-                db.query(NewsArticle)
+        all_cluster_ids = [c.id for c in current_clusters] + [c.id for c in prev_clusters]
+        all_links = db.query(NewsClusterArticle).filter(
+            NewsClusterArticle.cluster_id.in_(all_cluster_ids)
+        ).all()
+        cid_to_aids: dict[int, list[int]] = {}
+        all_needed_aids: set[int] = set()
+        for lnk in all_links:
+            cid_to_aids.setdefault(lnk.cluster_id, []).append(lnk.article_id)
+            all_needed_aids.add(lnk.article_id)
+
+        emb_articles: dict[int, list[float]] = {}
+        if all_needed_aids:
+            for a in (
+                db.query(NewsArticle.id, NewsArticle.embedding_vector)
                 .filter(
-                    NewsArticle.id.in_(article_ids),
+                    NewsArticle.id.in_(all_needed_aids),
                     NewsArticle.embedding_vector.isnot(None),
                 )
                 .all()
-            )
-            if not articles:
-                return None
-            vecs = np.array(
-                [a.embedding_vector for a in articles], dtype=np.float32
-            )
-            return vecs.mean(axis=0)
+            ):
+                emb_articles[a[0]] = a[1]
 
-        # Compute centroids for previous clusters
+        def _cluster_centroid_fast(cluster_id: int) -> np.ndarray | None:
+            aids = cid_to_aids.get(cluster_id, [])
+            vecs = [emb_articles[aid] for aid in aids if aid in emb_articles]
+            if not vecs:
+                return None
+            return np.array(vecs, dtype=np.float32).mean(axis=0)
+
         prev_centroids: list[tuple[NewsCluster, np.ndarray]] = []
         for pc in prev_clusters:
-            centroid = _cluster_centroid(pc)
+            centroid = _cluster_centroid_fast(pc.id)
             if centroid is not None:
                 prev_centroids.append((pc, centroid))
 
         for cluster in current_clusters:
-            current_centroid = _cluster_centroid(cluster)
+            current_centroid = _cluster_centroid_fast(cluster.id)
 
             count = cluster.article_count or 0
             sent = round(cluster.avg_sentiment or 0, 3)
