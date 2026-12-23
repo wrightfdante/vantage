@@ -303,12 +303,11 @@ export default function App() {
           {/* Stat bar with sparklines */}
           <div style={s.statBar}>
             {[
-              { key: 'events_7d', label: 'Events', spark: 'events', color: '#2c5282', to: '/explore' },
+              { key: 'news_articles_7d', label: 'Stories', spark: 'stories', color: '#2c5282', to: '/explore' },
               { key: 'cyber_threats_7d', label: 'Cyber Threats', spark: 'cyber_threats', color: '#6b46c1', to: '/cyber' },
-              { key: 'active_alerts', label: 'Alerts', spark: 'alerts', color: '#e53e3e', warn: true, to: '/explore' },
-              { key: 'news_articles_7d', label: 'Stories', spark: 'stories', color: '#48bb78', to: '/explore' },
               { key: 'active_conflicts', label: 'Conflicts', spark: 'conflicts', color: '#dd6b20', warn: true, to: '/conflicts' },
-              { key: 'tracked_actors', label: 'Actors', color: '#6b46c1', to: '/actors' },
+              { key: 'events_7d', label: 'Events', spark: 'events', color: '#4a5568', to: '/explore' },
+              { key: 'tracked_actors', label: 'Leaders', color: '#2b6cb0', to: '/actors' },
               { key: 'active_correlations', label: 'Correlations', color: '#38a169', to: '/analysis' },
             ].map((item, idx, arr) => {
               const val = stats[item.key] || 0

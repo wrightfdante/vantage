@@ -95,10 +95,11 @@ def get_dashboard(db: Session = Depends(get_db)):
     except Exception:
         pass
 
-    # Tracked threat actors count
-    entity_count = 0
+    # Tracked actors (people: political leaders + extracted persons)
+    actor_count = 0
     try:
-        entity_count = db.query(CyberAttribution).count()
+        from backend.models.political import PoliticalLeader
+        actor_count = db.query(PoliticalLeader).count()
     except Exception:
         pass
 
@@ -111,7 +112,7 @@ def get_dashboard(db: Session = Depends(get_db)):
             "news_articles_7d": news_count,
             "active_conflicts": conflict_count,
             "active_sanctions": sanction_count,
-            "tracked_actors": entity_count,
+            "tracked_actors": actor_count,
         },
         "top_risk_countries": [
             {

@@ -480,15 +480,16 @@ async def run_news_ingestion():
                 continue
 
     logger.info(f"RSS ingestion: {total_new} new articles stored")
+    logger.info("News ingestion cycle complete")
 
-    if total_new > 0:
-        processed = await asyncio.to_thread(process_unprocessed_articles)
-        logger.info(f"NLP processing complete: {processed} articles enriched")
 
+async def run_news_nlp():
+    """Run NLP processing, clustering, and embeddings on all unprocessed articles."""
+    processed = await asyncio.to_thread(process_unprocessed_articles)
+    logger.info(f"NLP processing complete: {processed} articles enriched")
     await asyncio.to_thread(cluster_articles)
     await asyncio.to_thread(generate_article_embeddings)
-
-    logger.info("News ingestion cycle complete")
+    logger.info("News NLP pipeline complete")
 
 
 async def run_google_news_continuous():
@@ -610,10 +611,6 @@ async def run_google_news_continuous():
                 await asyncio.sleep(1)
 
     logger.info(f"Google News continuous: {total_new} new articles from {total_queries} queries")
-
-    if total_new > 0:
-        processed = await asyncio.to_thread(process_unprocessed_articles)
-        logger.info(f"NLP processing: {processed} Google News articles enriched")
 
 
 async def _fetch_feed(client: httpx.AsyncClient, feed_meta: dict) -> int:
@@ -751,6 +748,7 @@ def process_unprocessed_articles(batch_size: int = 200) -> int:
 
             db.commit()
             total_processed += len(articles)
+            logger.info(f"NLP batch processed: {total_processed} articles so far")
 
     except Exception as e:
         logger.error(f"Batch processing error: {e}")

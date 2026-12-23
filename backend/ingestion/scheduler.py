@@ -102,6 +102,15 @@ def create_scheduler() -> AsyncIOScheduler:
         max_instances=1,
     )
 
+    # News NLP processing — every 30 minutes (after news ingestion)
+    scheduler.add_job(
+        _run_news_nlp,
+        trigger=IntervalTrigger(seconds=settings.news_interval),
+        id="news_nlp",
+        name="News NLP Processing",
+        max_instances=1,
+    )
+
     # Entity extraction from news — every hour
     scheduler.add_job(
         _run_entity_extraction,
@@ -348,6 +357,14 @@ async def _run_news():
         logger.error(f"News ingestion failed: {e}")
 
 
+async def _run_news_nlp():
+    from backend.ingestion.news_pipeline import run_news_nlp
+    try:
+        await run_news_nlp()
+    except Exception as e:
+        logger.error(f"News NLP processing failed: {e}")
+
+
 async def _run_cyber_intel():
     from backend.ingestion.cyber_intel import run_cyber_intel_ingestion
     try:
@@ -478,7 +495,9 @@ async def run_initial_ingestion():
     )
     logger.info("Phase 2 complete: all data sources ingested")
 
-    # Phase 3: Analysis (needs ingested data, can run concurrently)
+    # Phase 3: NLP + Analysis (needs ingested data)
+    from backend.ingestion.news_pipeline import run_news_nlp
+    await run_news_nlp()
     await _run_entity_extraction()
     await asyncio.gather(
         _run_anomaly(),

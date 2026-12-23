@@ -284,6 +284,7 @@ COUNTRY_SEED = [
     ("BRN", "BN", "Brunei", "Asia", "South-Eastern Asia", 4.9, 114.9),
     ("BTN", "BT", "Bhutan", "Asia", "Southern Asia", 27.5, 90.4),
     ("MDV", "MV", "Maldives", "Asia", "Southern Asia", 3.2, 73.2),
+    ("GLB", "GL", "Global", "Global", "Global", 0.0, 0.0),
 ]
 
 
