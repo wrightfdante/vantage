@@ -1,0 +1,3116 @@
+"""
+ML-powered connection and link discovery engine for the Vantage intelligence platform.
+
+Provides:
+- Entity/article embedding generation (sentence-transformers, CPU)
+- Cosine-similarity search across entities and articles
+- Automatic link discovery via name matching, embedding clustering,
+  news co-occurrence, and TTP overlap
+- Trend detection with z-score spike alerting
+- Knowledge-graph analysis (PageRank, betweenness, community detection)
+"""
+
+import hashlib
+import html as _html
+import logging
+import math
+import re as _re
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
+from typing import Any
+
+import numpy as np
+from sqlalchemy.orm import Session
+
+from backend.database import SessionLocal
+from config import settings
+
+logger = logging.getLogger("vantage.ml_engine")
+
+# ---------------------------------------------------------------------------
+# Lazy singleton model loaders
+# ---------------------------------------------------------------------------
+
+_embedding_model = None
+_spacy_nlp = None
+
+
+def _get_embedding_model():
+    """Lazy-load the sentence-transformer model (GPU if available)."""
+    global _embedding_model
+    if _embedding_model is None:
+        import torch
+        from sentence_transformers import SentenceTransformer
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        logger.info("Loading embedding model: %s on %s", settings.embedding_model, device)
+        _embedding_model = SentenceTransformer(
+            settings.embedding_model, device=device
+        )
+    return _embedding_model
+
+
+def _get_spacy():
+    """Lazy-load the spaCy NLP pipeline."""
+    global _spacy_nlp
+    if _spacy_nlp is None:
+        import spacy
+
+        logger.info("Loading spaCy model: %s", settings.spacy_model)
+        _spacy_nlp = spacy.load(settings.spacy_model)
+    return _spacy_nlp
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _text_hash(text: str) -> str:
+    """SHA-256 hex digest of the input text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    """Cosine similarity between two vectors (safe against zero-norm)."""
+    norm_a = np.linalg.norm(a)
+    norm_b = np.linalg.norm(b)
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return float(np.dot(a, b) / (norm_a * norm_b))
+
+
+def _cosine_similarity_matrix(
+    target: np.ndarray, candidates: np.ndarray
+) -> np.ndarray:
+    """Cosine similarities between *target* (1-D) and each row of *candidates*."""
+    norms = np.linalg.norm(candidates, axis=1)
+    norms[norms == 0.0] = 1.0  # avoid division by zero
+    target_norm = np.linalg.norm(target)
+    if target_norm == 0.0:
+        return np.zeros(len(candidates))
+    return candidates.dot(target) / (norms * target_norm)
+
+
+# ===================================================================
+# 1. Entity Embedding Generator
+# ===================================================================
+
+
+def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
+    """
+    Generate or refresh embeddings for Entity and NewsArticle records.
+
+    Returns a dict with counts: {entities_embedded, articles_embedded}.
+    """
+    from backend.models.entities import Entity, EntityEmbedding
+    from backend.models.news import NewsArticle
+
+    model = _get_embedding_model()
+    db: Session = SessionLocal()
+    stats: dict[str, int] = {"entities_embedded": 0, "articles_embedded": 0}
+
+    try:
+        # --- Entities ---
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        logger.info("Checking %d entities for embedding updates", len(entities))
+
+        # Build lookup of existing embeddings keyed by entity_id
+        existing: dict[int, EntityEmbedding] = {}
+        for emb in db.query(EntityEmbedding).all():
+            existing[emb.entity_id] = emb
+
+        # Collect entities that need (re-)embedding
+        to_embed: list[tuple[Entity, str, str]] = []  # (entity, text, hash)
+        for entity in entities:
+            text = (
+                f"{entity.name}. "
+                f"{entity.description or ''}. "
+                f"Type: {entity.entity_type}. "
+                f"Country: {entity.country_code or 'unknown'}"
+            )
+            h = _text_hash(text)
+            prev = existing.get(entity.id)
+            if prev is None or prev.text_hash != h:
+                to_embed.append((entity, text, h))
+
+        if to_embed:
+            logger.info("Embedding %d entities", len(to_embed))
+
+        for i in range(0, len(to_embed), batch_size):
+            batch = to_embed[i : i + batch_size]
+            texts = [t[1] for t in batch]
+            vectors = model.encode(texts, show_progress_bar=False, batch_size=batch_size)
+
+            for (entity, _text, h), vec in zip(batch, vectors):
+                vec_list = vec.tolist()
+                prev = existing.get(entity.id)
+                if prev is not None:
+                    prev.embedding = vec_list
+                    prev.text_hash = h
+                    prev.embedding_model = settings.embedding_model
+                else:
+                    emb = EntityEmbedding(
+                        entity_id=entity.id,
+                        embedding_model=settings.embedding_model,
+                        embedding=vec_list,
+                        text_hash=h,
+                    )
+                    db.add(emb)
+                stats["entities_embedded"] += 1
+
+            db.commit()
+
+        # --- NewsArticles without embeddings ---
+        articles = (
+            db.query(NewsArticle)
+            .filter(NewsArticle.embedding_vector.is_(None))
+            .all()
+        )
+        if articles:
+            logger.info("Embedding %d news articles", len(articles))
+
+        for i in range(0, len(articles), batch_size):
+            batch = articles[i : i + batch_size]
+            texts = []
+            for art in batch:
+                content_prefix = (art.content or "")[:200]
+                texts.append(f"{art.title}. {content_prefix}")
+
+            vectors = model.encode(texts, show_progress_bar=False, batch_size=batch_size)
+
+            for art, vec in zip(batch, vectors):
+                art.embedding_vector = vec.tolist()
+                stats["articles_embedded"] += 1
+
+            db.commit()
+
+    except Exception:
+        db.rollback()
+        logger.exception("Error generating embeddings")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Embedding generation complete: %s", stats)
+    return stats
+
+
+# ===================================================================
+# 2. Similarity Search
+# ===================================================================
+
+
+def find_similar_entities(
+    entity_id: int,
+    top_k: int = 10,
+    min_similarity: float = 0.5,
+) -> list[dict[str, Any]]:
+    """
+    Return up to *top_k* entities most similar to the given entity,
+    with cosine similarity >= *min_similarity*.
+    """
+    from backend.models.entities import Entity, EntityEmbedding
+
+    db: Session = SessionLocal()
+    try:
+        target_emb = (
+            db.query(EntityEmbedding)
+            .filter(EntityEmbedding.entity_id == entity_id)
+            .first()
+        )
+        if target_emb is None or not target_emb.embedding:
+            logger.warning("No embedding found for entity %d", entity_id)
+            return []
+
+        target_vec = np.array(target_emb.embedding, dtype=np.float32)
+
+        # Load all other embeddings
+        others = (
+            db.query(EntityEmbedding)
+            .filter(EntityEmbedding.entity_id != entity_id)
+            .all()
+        )
+        if not others:
+            return []
+
+        entity_ids = [o.entity_id for o in others]
+        matrix = np.array([o.embedding for o in others], dtype=np.float32)
+        sims = _cosine_similarity_matrix(target_vec, matrix)
+
+        # Filter and rank
+        results: list[dict[str, Any]] = []
+        for idx in np.argsort(sims)[::-1]:
+            score = float(sims[idx])
+            if score < min_similarity:
+                break
+            results.append(
+                {"entity_id": entity_ids[idx], "similarity_score": round(score, 4)}
+            )
+            if len(results) >= top_k:
+                break
+
+        # Enrich with entity metadata
+        if results:
+            eid_set = {r["entity_id"] for r in results}
+            entity_map: dict[int, Entity] = {}
+            for ent in db.query(Entity).filter(Entity.id.in_(eid_set)).all():
+                entity_map[ent.id] = ent
+            for r in results:
+                ent = entity_map.get(r["entity_id"])
+                if ent:
+                    r["name"] = ent.name
+                    r["entity_type"] = ent.entity_type
+
+        return results
+
+    finally:
+        db.close()
+
+
+def find_similar_articles(
+    article_id: int,
+    top_k: int = 10,
+    min_similarity: float = 0.4,
+) -> list[dict[str, Any]]:
+    """
+    Return up to *top_k* articles most similar to the given article.
+    """
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    try:
+        target = db.query(NewsArticle).get(article_id)
+        if target is None or not target.embedding_vector:
+            logger.warning("No embedding found for article %d", article_id)
+            return []
+
+        target_vec = np.array(target.embedding_vector, dtype=np.float32)
+
+        others = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.id != article_id,
+                NewsArticle.embedding_vector.isnot(None),
+            )
+            .all()
+        )
+        if not others:
+            return []
+
+        article_ids = [a.id for a in others]
+        matrix = np.array([a.embedding_vector for a in others], dtype=np.float32)
+        sims = _cosine_similarity_matrix(target_vec, matrix)
+
+        results: list[dict[str, Any]] = []
+        for idx in np.argsort(sims)[::-1]:
+            score = float(sims[idx])
+            if score < min_similarity:
+                break
+            art = others[idx]
+            results.append(
+                {
+                    "article_id": art.id,
+                    "title": art.title,
+                    "similarity_score": round(score, 4),
+                }
+            )
+            if len(results) >= top_k:
+                break
+
+        return results
+
+    finally:
+        db.close()
+
+
+# ===================================================================
+# 3. Automatic Link Discovery
+# ===================================================================
+
+
+def discover_entity_links(min_confidence: float = 0.6) -> dict[str, int]:
+    """
+    Cross-reference multiple data sources to discover entity relationships.
+
+    Returns counts of links created by each strategy.
+    """
+    stats: dict[str, int] = {
+        "name_match": 0,
+        "embedding_cluster": 0,
+        "co_occurrence": 0,
+        "ttp_overlap": 0,
+    }
+
+    try:
+        stats["name_match"] = _discover_name_matches(min_confidence)
+    except Exception:
+        logger.exception("Name-match discovery failed")
+
+    try:
+        stats["embedding_cluster"] = _discover_embedding_clusters()
+    except Exception:
+        logger.exception("Embedding-cluster discovery failed")
+
+    try:
+        stats["co_occurrence"] = _discover_co_occurrences()
+    except Exception:
+        logger.exception("Co-occurrence discovery failed")
+
+    try:
+        stats["ttp_overlap"] = _discover_ttp_overlaps(min_confidence)
+    except Exception:
+        logger.exception("TTP-overlap discovery failed")
+
+    logger.info("Link discovery complete: %s", stats)
+    return stats
+
+
+# -- Strategy A: fuzzy name matching ----------------------------------------
+
+
+def _fuzzy_ratio(a: str, b: str) -> float:
+    """Case-insensitive SequenceMatcher ratio."""
+    return SequenceMatcher(None, a.lower(), b.lower()).ratio()
+
+
+def _discover_name_matches(min_confidence: float) -> int:
+    """
+    Match entity names/aliases against CyberAttribution actors and
+    NewsArticle extracted entities using fuzzy string matching.
+    """
+    from backend.models.cyber import CyberAttribution
+    from backend.models.entities import Entity, EntityRelationship
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    created = 0
+
+    try:
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        if not entities:
+            return 0
+
+        # Build a name -> entity_id lookup (name + aliases)
+        entity_names: list[tuple[str, int]] = []
+        for ent in entities:
+            entity_names.append((ent.name, ent.id))
+            if ent.aliases:
+                for alias in ent.aliases:
+                    if isinstance(alias, str) and alias.strip():
+                        entity_names.append((alias.strip(), ent.id))
+
+        # --- Match against CyberAttribution actors ---
+        attributions = db.query(CyberAttribution).all()
+        attr_names: list[tuple[str, int | None]] = []
+        for attr in attributions:
+            attr_names.append((attr.actor_name, attr.id))
+            if attr.aliases:
+                for alias in attr.aliases:
+                    if isinstance(alias, str) and alias.strip():
+                        attr_names.append((alias.strip(), attr.id))
+
+        # Find entity <-> entity matches via attribution names
+        for attr_name, _attr_id in attr_names:
+            for ent_name, ent_id in entity_names:
+                ratio = _fuzzy_ratio(attr_name, ent_name)
+                if ratio >= min_confidence:
+                    # Check if there is a matching Entity for this attribution actor
+                    for other_name, other_id in entity_names:
+                        if other_id == ent_id:
+                            continue
+                        other_ratio = _fuzzy_ratio(attr_name, other_name)
+                        if other_ratio >= min_confidence:
+                            created += _upsert_relationship(
+                                db,
+                                source_id=ent_id,
+                                target_id=other_id,
+                                rel_type="possibly_related",
+                                strength=round(min(ratio, other_ratio), 3),
+                                confidence=round(min(ratio, other_ratio), 3),
+                                evidence_item={
+                                    "method": "name_match",
+                                    "matched_name": attr_name,
+                                    "score": round(ratio, 3),
+                                },
+                            )
+
+        # --- Match entity names against NewsArticle extracted entities ---
+        articles = (
+            db.query(NewsArticle)
+            .filter(NewsArticle.entities_extracted.isnot(None))
+            .all()
+        )
+
+        for art in articles:
+            extracted = art.entities_extracted or []
+            art_entity_texts = [
+                e["text"] for e in extracted if isinstance(e, dict) and e.get("text")
+            ]
+            matched_entity_ids: list[int] = []
+            for art_text in art_entity_texts:
+                for ent_name, ent_id in entity_names:
+                    if _fuzzy_ratio(art_text, ent_name) >= min_confidence:
+                        if ent_id not in matched_entity_ids:
+                            matched_entity_ids.append(ent_id)
+
+            # Create relationships between entities found together via name match
+            for i in range(len(matched_entity_ids)):
+                for j in range(i + 1, len(matched_entity_ids)):
+                    created += _upsert_relationship(
+                        db,
+                        source_id=matched_entity_ids[i],
+                        target_id=matched_entity_ids[j],
+                        rel_type="mentioned_together",
+                        strength=0.5,
+                        confidence=round(min_confidence, 3),
+                        evidence_item={
+                            "method": "name_match_news",
+                            "article_id": art.id,
+                        },
+                    )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    return created
+
+
+# -- Strategy B: embedding clustering ----------------------------------------
+
+
+def _discover_embedding_clusters(distance_threshold: float = 0.3) -> int:
+    """
+    Cluster entity embeddings with agglomerative clustering and create
+    'associated_with' relationships for entities in the same cluster.
+    """
+    from sklearn.cluster import AgglomerativeClustering
+
+    from backend.models.entities import EntityEmbedding
+
+    db: Session = SessionLocal()
+    created = 0
+
+    try:
+        embeddings = db.query(EntityEmbedding).all()
+        if len(embeddings) < 2:
+            return 0
+
+        entity_ids = [e.entity_id for e in embeddings]
+        matrix = np.array([e.embedding for e in embeddings], dtype=np.float32)
+
+        # Normalise rows so cosine distance = 1 - dot(a, b)
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0.0] = 1.0
+        matrix_normed = matrix / norms
+
+        clustering = AgglomerativeClustering(
+            n_clusters=None,
+            metric="cosine",
+            linkage="average",
+            distance_threshold=distance_threshold,
+        )
+        labels = clustering.fit_predict(matrix_normed)
+
+        # Group entity_ids by cluster label
+        clusters: dict[int, list[int]] = defaultdict(list)
+        for eid, label in zip(entity_ids, labels):
+            clusters[int(label)].append(eid)
+
+        for _label, members in clusters.items():
+            if len(members) < 2 or len(members) > 50:
+                continue
+            cluster_strength = min(1.0, 0.3 + 0.15 * math.log1p(len(members)))
+            for i in range(len(members)):
+                for j in range(i + 1, len(members)):
+                    idx_i = entity_ids.index(members[i])
+                    idx_j = entity_ids.index(members[j])
+                    sim = float(np.dot(matrix_normed[idx_i], matrix_normed[idx_j]))
+                    pair_strength = max(cluster_strength, min(1.0, sim))
+                    created += _upsert_relationship(
+                        db,
+                        source_id=members[i],
+                        target_id=members[j],
+                        rel_type="associated_with",
+                        strength=round(pair_strength, 3),
+                        confidence=min(1.0, 0.4 + sim * 0.3),
+                        evidence_item={"method": "embedding_cluster",
+                                       "similarity": round(sim, 3)},
+                    )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    return created
+
+
+# -- Strategy C: news co-occurrence -----------------------------------------
+
+
+def _discover_co_occurrences(min_cooccurrence: int = 3) -> int:
+    """
+    Entities that appear together in the same news articles frequently
+    are likely related.  Create/strengthen relationships when
+    co-occurrence count >= *min_cooccurrence*.
+    """
+    from backend.models.entities import Entity
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    created = 0
+
+    try:
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        if not entities:
+            return 0
+
+        # Build a name -> entity_id lookup (lowercase)
+        name_to_id: dict[str, int] = {}
+        for ent in entities:
+            name_to_id[ent.name.lower()] = ent.id
+            if ent.aliases:
+                for alias in ent.aliases:
+                    if isinstance(alias, str) and alias.strip():
+                        name_to_id[alias.strip().lower()] = ent.id
+
+        articles = (
+            db.query(NewsArticle)
+            .filter(NewsArticle.entities_extracted.isnot(None))
+            .all()
+        )
+
+        # Count pair co-occurrences and collect evidence article IDs
+        pair_count: Counter[tuple[int, int]] = Counter()
+        pair_articles: dict[tuple[int, int], list[int]] = defaultdict(list)
+
+        for art in articles:
+            extracted = art.entities_extracted or []
+            art_texts = [
+                e["text"].lower()
+                for e in extracted
+                if isinstance(e, dict) and e.get("text")
+            ]
+
+            # Resolve extracted names to known entity IDs
+            matched_ids: set[int] = set()
+            for text in art_texts:
+                eid = name_to_id.get(text)
+                if eid is not None:
+                    matched_ids.add(eid)
+
+            # Record all pairs
+            ids_sorted = sorted(matched_ids)
+            for i in range(len(ids_sorted)):
+                for j in range(i + 1, len(ids_sorted)):
+                    pair = (ids_sorted[i], ids_sorted[j])
+                    pair_count[pair] += 1
+                    pair_articles[pair].append(art.id)
+
+        # Create relationships for frequent co-occurrences
+        for (src, tgt), count in pair_count.items():
+            if count < min_cooccurrence:
+                continue
+            # Strength proportional to count, capped at 1.0
+            strength = min(1.0, round(0.2 + 0.2 * math.log1p(count), 3))
+            confidence = min(1.0, round(0.4 + 0.15 * math.log1p(count), 3))
+            evidence_articles = pair_articles[(src, tgt)][:20]  # cap evidence list
+            created += _upsert_relationship(
+                db,
+                source_id=src,
+                target_id=tgt,
+                rel_type="co_occurs_with",
+                strength=strength,
+                confidence=confidence,
+                evidence_item={
+                    "method": "co_occurrence",
+                    "count": count,
+                    "article_ids": evidence_articles,
+                },
+            )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    return created
+
+
+# -- Strategy D: TTP overlap ------------------------------------------------
+
+
+def _discover_ttp_overlaps(min_confidence: float) -> int:
+    """
+    Cyber-attribution records that share a high proportion of TTPs
+    may indicate coordination or shared tooling.  Create relationships
+    between the corresponding Entity records.
+    """
+    from backend.models.cyber import CyberAttribution
+    from backend.models.entities import Entity
+
+    db: Session = SessionLocal()
+    created = 0
+
+    try:
+        attributions = db.query(CyberAttribution).all()
+        if len(attributions) < 2:
+            return 0
+
+        # Build entity lookup by name (lowercase) for linking
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        name_to_entity: dict[str, int] = {}
+        for ent in entities:
+            name_to_entity[ent.name.lower()] = ent.id
+            if ent.aliases:
+                for alias in ent.aliases:
+                    if isinstance(alias, str) and alias.strip():
+                        name_to_entity[alias.strip().lower()] = ent.id
+
+        # Resolve each attribution to an entity_id (if one exists)
+        attr_entity_map: dict[int, int] = {}  # attribution.id -> entity.id
+        for attr in attributions:
+            eid = name_to_entity.get(attr.actor_name.lower())
+            if eid is not None:
+                attr_entity_map[attr.id] = eid
+            elif attr.aliases:
+                for alias in attr.aliases:
+                    if isinstance(alias, str):
+                        eid = name_to_entity.get(alias.strip().lower())
+                        if eid is not None:
+                            attr_entity_map[attr.id] = eid
+                            break
+
+        # Compare TTP lists pairwise
+        for i in range(len(attributions)):
+            ttps_a = set(attributions[i].known_ttps or [])
+            if not ttps_a:
+                continue
+            eid_a = attr_entity_map.get(attributions[i].id)
+            if eid_a is None:
+                continue
+
+            for j in range(i + 1, len(attributions)):
+                ttps_b = set(attributions[j].known_ttps or [])
+                if not ttps_b:
+                    continue
+                eid_b = attr_entity_map.get(attributions[j].id)
+                if eid_b is None or eid_b == eid_a:
+                    continue
+
+                overlap = ttps_a & ttps_b
+                union = ttps_a | ttps_b
+                if not union:
+                    continue
+
+                jaccard = len(overlap) / len(union)
+                if jaccard < min_confidence:
+                    continue
+
+                # Determine relationship type based on overlap degree
+                rel_type = (
+                    "shares_infrastructure"
+                    if jaccard >= 0.7
+                    else "possibly_related"
+                )
+
+                created += _upsert_relationship(
+                    db,
+                    source_id=eid_a,
+                    target_id=eid_b,
+                    rel_type=rel_type,
+                    strength=round(jaccard, 3),
+                    confidence=round(jaccard, 3),
+                    evidence_item={
+                        "method": "ttp_overlap",
+                        "shared_ttps": sorted(overlap),
+                        "jaccard": round(jaccard, 3),
+                        "actor_a": attributions[i].actor_name,
+                        "actor_b": attributions[j].actor_name,
+                    },
+                )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    return created
+
+
+# -- Relationship upsert helper ---------------------------------------------
+
+
+def _upsert_relationship(
+    db: Session,
+    source_id: int,
+    target_id: int,
+    rel_type: str,
+    strength: float,
+    confidence: float,
+    evidence_item: dict,
+) -> int:
+    """
+    Create or update an EntityRelationship.  Returns 1 if a new row was
+    created, 0 if an existing row was updated.
+    """
+    from backend.models.entities import EntityRelationship
+
+    # Normalise pair order so (A,B) and (B,A) are the same edge
+    lo, hi = min(source_id, target_id), max(source_id, target_id)
+
+    existing = (
+        db.query(EntityRelationship)
+        .filter(
+            EntityRelationship.source_entity_id == lo,
+            EntityRelationship.target_entity_id == hi,
+            EntityRelationship.relationship_type == rel_type,
+        )
+        .first()
+    )
+
+    now = datetime.now(timezone.utc)
+
+    if existing is not None:
+        # Strengthen existing relationship
+        existing.strength = max(existing.strength or 0.0, strength)
+        existing.confidence = max(existing.confidence or 0.0, confidence)
+        existing.last_seen = now
+        # Append evidence (avoid duplicates by capping list size)
+        ev = existing.evidence or []
+        if len(ev) < 50:
+            ev.append(evidence_item)
+            existing.evidence = ev
+        return 0
+
+    rel = EntityRelationship(
+        source_entity_id=lo,
+        target_entity_id=hi,
+        relationship_type=rel_type,
+        strength=strength,
+        confidence=confidence,
+        evidence=[evidence_item],
+        first_seen=now,
+        last_seen=now,
+        active=True,
+    )
+    db.add(rel)
+    return 1
+
+
+# ===================================================================
+# 4. Trend Detection
+# ===================================================================
+
+
+def detect_entity_trends(days: int = 7) -> dict[str, Any]:
+    """
+    Identify entities with statistically significant increases in news mentions.
+
+    Returns:
+        {
+            "trending": [{entity_id, name, entity_type, z_score, recent_count, prev_count}],
+            "new_entities": [{entity_id, name, entity_type, first_seen_date, mention_count}],
+        }
+    """
+    from backend.models.entities import Entity
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    result: dict[str, Any] = {"trending": [], "new_entities": []}
+
+    try:
+        now = datetime.now(timezone.utc)
+        recent_start = now - timedelta(days=days)
+        prev_start = now - timedelta(days=days * 2)
+
+        # Collect articles in both windows
+        recent_articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= recent_start,
+                NewsArticle.entities_extracted.isnot(None),
+            )
+            .all()
+        )
+        prev_articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= prev_start,
+                NewsArticle.published_at < recent_start,
+                NewsArticle.entities_extracted.isnot(None),
+            )
+            .all()
+        )
+
+        def _count_mentions(articles: list) -> Counter:
+            counts: Counter[str] = Counter()
+            for art in articles:
+                for ent in (art.entities_extracted or []):
+                    if isinstance(ent, dict) and ent.get("text"):
+                        counts[ent["text"].lower()] += 1
+            return counts
+
+        recent_counts = _count_mentions(recent_articles)
+        prev_counts = _count_mentions(prev_articles)
+
+        # Build entity name -> entity lookup
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        name_to_entity: dict[str, Entity] = {}
+        for ent in entities:
+            name_to_entity[ent.name.lower()] = ent
+            if ent.aliases:
+                for alias in ent.aliases:
+                    if isinstance(alias, str) and alias.strip():
+                        name_to_entity[alias.strip().lower()] = ent
+
+        # Compute z-scores for entities with mentions in both periods
+        all_names = set(recent_counts.keys()) | set(prev_counts.keys())
+
+        # Use all previous counts to compute mean and std of the baseline period
+        prev_values = np.array(
+            [prev_counts.get(name, 0) for name in all_names], dtype=np.float64
+        )
+        mean_prev = float(np.mean(prev_values)) if len(prev_values) > 0 else 0.0
+        std_prev = float(np.std(prev_values)) if len(prev_values) > 0 else 1.0
+        if std_prev == 0.0:
+            std_prev = 1.0
+
+        for name in all_names:
+            rc = recent_counts.get(name, 0)
+            pc = prev_counts.get(name, 0)
+            z_score = (rc - pc) / std_prev if std_prev > 0 else 0.0
+
+            if z_score <= 1.5:
+                continue
+
+            ent = name_to_entity.get(name)
+            if ent is not None:
+                result["trending"].append(
+                    {
+                        "entity_id": ent.id,
+                        "name": ent.name,
+                        "entity_type": ent.entity_type,
+                        "z_score": round(z_score, 2),
+                        "recent_count": rc,
+                        "prev_count": pc,
+                        "label": ent.name,
+                        "change": rc - pc,
+                        "direction": "up" if rc > pc else "down",
+                    }
+                )
+            elif rc >= 3 and len(name) > 2:
+                etype = "unknown"
+                for tag_name in ["ORG", "PERSON", "GPE", "LOC", "EVENT"]:
+                    for art in recent_articles:
+                        for e in (art.entities_extracted or []):
+                            if isinstance(e, dict) and e.get("text", "").lower() == name and e.get("label") == tag_name:
+                                etype = tag_name.lower()
+                                break
+                        if etype != "unknown":
+                            break
+
+                result["trending"].append(
+                    {
+                        "entity_id": None,
+                        "name": name.title(),
+                        "entity_type": etype,
+                        "z_score": round(z_score, 2),
+                        "recent_count": rc,
+                        "prev_count": pc,
+                        "label": name.title(),
+                        "change": rc - pc,
+                        "direction": "up" if rc > pc else "down",
+                    }
+                )
+
+        result["trending"].sort(key=lambda x: x["z_score"], reverse=True)
+        result["trending"] = result["trending"][:20]
+
+        # --- New entities (appeared only in the recent window) ---
+        for name in recent_counts:
+            if name in prev_counts:
+                continue
+            if recent_counts[name] < 2 or len(name) <= 2:
+                continue
+
+            ent = name_to_entity.get(name)
+            if ent is not None:
+                result["new_entities"].append(
+                    {
+                        "entity_id": ent.id,
+                        "name": ent.name,
+                        "type": ent.entity_type,
+                        "first_seen": ent.created_at.isoformat() if ent.created_at else None,
+                        "mention_count": recent_counts[name],
+                    }
+                )
+            else:
+                etype = "unknown"
+                for art in recent_articles:
+                    for e in (art.entities_extracted or []):
+                        if isinstance(e, dict) and e.get("text", "").lower() == name:
+                            etype = (e.get("label") or "unknown").lower()
+                            break
+                    if etype != "unknown":
+                        break
+                result["new_entities"].append(
+                    {
+                        "entity_id": None,
+                        "name": name.title(),
+                        "type": etype,
+                        "first_seen": recent_start.isoformat(),
+                        "mention_count": recent_counts[name],
+                    }
+                )
+
+        result["new_entities"].sort(
+            key=lambda x: x["mention_count"], reverse=True
+        )
+        result["new_entities"] = result["new_entities"][:15]
+
+    except Exception:
+        logger.exception("Trend detection failed")
+    finally:
+        db.close()
+
+    logger.info(
+        "Trend detection: %d trending, %d new entities",
+        len(result["trending"]),
+        len(result["new_entities"]),
+    )
+    return result
+
+
+# ===================================================================
+# 5. Graph Analysis
+# ===================================================================
+
+
+def analyze_knowledge_graph() -> dict[str, Any]:
+    """
+    Run network-science metrics on the entity knowledge graph.
+
+    Returns:
+        {
+            "node_count": int,
+            "edge_count": int,
+            "pagerank": [{entity_id, name, score}],
+            "betweenness": [{entity_id, name, score}],
+            "communities": [{community_id, size, members: [{entity_id, name}]}],
+            "degree_distribution": {degree: count},
+        }
+    """
+    import networkx as nx
+
+    from backend.models.entities import Entity, EntityRelationship
+
+    db: Session = SessionLocal()
+    result: dict[str, Any] = {
+        "node_count": 0,
+        "edge_count": 0,
+        "pagerank": [],
+        "betweenness": [],
+        "communities": [],
+        "degree_distribution": {},
+    }
+
+    try:
+        relationships = (
+            db.query(EntityRelationship)
+            .filter(EntityRelationship.active.is_(True))
+            .all()
+        )
+        if not relationships:
+            return result
+
+        G = nx.Graph()
+        for rel in relationships:
+            weight = rel.strength or 0.5
+            if G.has_edge(rel.source_entity_id, rel.target_entity_id):
+                # Accumulate weight for multi-type edges
+                G[rel.source_entity_id][rel.target_entity_id]["weight"] += weight
+            else:
+                G.add_edge(
+                    rel.source_entity_id,
+                    rel.target_entity_id,
+                    weight=weight,
+                )
+
+        result["node_count"] = G.number_of_nodes()
+        result["edge_count"] = G.number_of_edges()
+
+        if G.number_of_nodes() == 0:
+            return result
+
+        # Build entity name lookup
+        entity_ids = list(G.nodes())
+        entity_map: dict[int, str] = {}
+        for ent in db.query(Entity).filter(Entity.id.in_(entity_ids)).all():
+            entity_map[ent.id] = ent.name
+
+        # -- PageRank --
+        pr = nx.pagerank(G, weight="weight")
+        pr_sorted = sorted(pr.items(), key=lambda x: x[1], reverse=True)[:20]
+        result["pagerank"] = [
+            {
+                "entity_id": eid,
+                "name": entity_map.get(eid, "unknown"),
+                "score": round(score, 6),
+            }
+            for eid, score in pr_sorted
+        ]
+
+        # -- Betweenness centrality --
+        bc = nx.betweenness_centrality(G, weight="weight")
+        bc_sorted = sorted(bc.items(), key=lambda x: x[1], reverse=True)[:20]
+        result["betweenness"] = [
+            {
+                "entity_id": eid,
+                "name": entity_map.get(eid, "unknown"),
+                "score": round(score, 6),
+            }
+            for eid, score in bc_sorted
+        ]
+
+        # -- Community detection (Louvain) --
+        try:
+            communities = nx.community.louvain_communities(
+                G, weight="weight", seed=42
+            )
+            for idx, community in enumerate(communities):
+                members = [
+                    {
+                        "entity_id": eid,
+                        "name": entity_map.get(eid, "unknown"),
+                    }
+                    for eid in sorted(community)
+                ]
+                result["communities"].append(
+                    {
+                        "community_id": idx,
+                        "size": len(community),
+                        "members": members[:50],  # cap for readability
+                    }
+                )
+            result["communities"].sort(key=lambda c: c["size"], reverse=True)
+        except Exception:
+            logger.warning("Community detection failed — networkx version may lack Louvain")
+
+        # -- Degree distribution --
+        degree_counts: Counter[int] = Counter()
+        for _node, degree in G.degree():
+            degree_counts[degree] += 1
+        result["degree_distribution"] = dict(sorted(degree_counts.items()))
+
+    except Exception:
+        logger.exception("Knowledge graph analysis failed")
+    finally:
+        db.close()
+
+    logger.info(
+        "Graph analysis: %d nodes, %d edges, %d communities",
+        result["node_count"],
+        result["edge_count"],
+        len(result["communities"]),
+    )
+    return result
+
+
+# ===================================================================
+# 6. Trending Topic Extraction
+# ===================================================================
+
+
+def extract_trending_topics(days: int = 7, top_n: int = 30) -> list[dict[str, Any]]:
+    """
+    Use TF-IDF across recent news articles to extract algorithmically trending
+    topics with momentum scoring (accelerating vs declining).
+
+    Returns list of topics with:
+    - term, tfidf_score, momentum (positive = accelerating), article_count,
+      countries, sentiment_avg, sample_titles
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    topics = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        recent_start = now - timedelta(days=days)
+        prev_start = now - timedelta(days=days * 2)
+
+        recent_articles = (
+            db.query(NewsArticle)
+            .filter(NewsArticle.published_at >= recent_start)
+            .order_by(NewsArticle.published_at.desc())
+            .all()
+        )
+        prev_articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= prev_start,
+                NewsArticle.published_at < recent_start,
+            )
+            .all()
+        )
+
+        if len(recent_articles) < 3:
+            return topics
+
+        # Build corpus from recent articles
+        def _clean(raw: str) -> str:
+            t = _html.unescape(raw)
+            t = _re.sub(r'<[^>]+>', ' ', t)
+            return t
+
+        recent_texts = []
+        for art in recent_articles:
+            text = _clean(f"{art.title or ''}. {(art.content or '')[:300]}")
+            recent_texts.append(text)
+
+        prev_texts = []
+        for art in prev_articles:
+            text = _clean(f"{art.title or ''}. {(art.content or '')[:300]}")
+            prev_texts.append(text)
+
+        # TF-IDF on recent articles
+        stop_words = list({
+            'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+            'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
+            'should', 'may', 'might', 'shall', 'can', 'to', 'of', 'in', 'for',
+            'on', 'with', 'at', 'by', 'from', 'as', 'into', 'through', 'during',
+            'before', 'after', 'above', 'below', 'between', 'and', 'but', 'or',
+            'not', 'no', 'nor', 'so', 'yet', 'both', 'each', 'few', 'more',
+            'most', 'other', 'some', 'such', 'than', 'too', 'very', 'just',
+            'about', 'up', 'out', 'then', 'that', 'this', 'it', 'its', 'his',
+            'her', 'he', 'she', 'they', 'them', 'their', 'we', 'our', 'you',
+            'your', 'my', 'me', 'him', 'who', 'whom', 'which', 'what', 'when',
+            'where', 'how', 'why', 'all', 'if', 'also', 'said', 'says', 'new',
+            'one', 'two', 'like', 'get', 'make', 'know', 'see', 'well', 'now',
+            'way', 'first', 'even', 'back', 'made', 'over', 'us', 'much',
+            'reuters', 'ap', 'afp', 'nbsp', 'amp', 'quot', 'ndash', 'mdash',
+            'lsquo', 'rsquo', 'ldquo', 'rdquo', 'hellip',
+            'news', 'people', 'world', 'time', 'year', 'years', 'day', 'days',
+            'week', 'month', 'today', 'report', 'reports', 'according',
+            'government', 'country', 'countries', 'state', 'states', 'nation',
+            'official', 'officials', 'international', 'global', 'latest',
+            'read', 'more', 'click', 'here', 'follow', 'share', 'comment',
+            'comments', 'update', 'updates', 'breaking', 'live', 'watch',
+            'video', 'photo', 'photos', 'image', 'images', 'source', 'sources',
+            'told', 'say', 'saying', 'called', 'announced', 'according',
+            'minister', 'president', 'party', 'million', 'billion',
+            'per', 'cent', 'percent', 'number', 'going', 'want', 'need',
+            'think', 'come', 'came', 'take', 'took', 'give', 'gave', 'got',
+            'thing', 'things', 'long', 'last', 'still', 'since', 'part',
+            'use', 'used', 'using', 'look', 'looking', 'ago',
+            'bbc', 'cnn', 'nbc', 'fox', 'abc', 'nyt', 'man', 'men', 'woman',
+            'women', 'child', 'children', 'old', 'young', 'big', 'small',
+            'full', 'half', 'left', 'right', 'high', 'low', 'set', 'run',
+            'end', 'top', 'best', 'good', 'bad', 'work', 'works', 'show',
+            'shows', 'point', 'case', 'group', 'groups', 'area', 'line',
+            'home', 'help', 'face', 'head', 'hand', 'move', 'play', 'plays',
+            'turn', 'start', 'began', 'begin', 'keep', 'place', 'found',
+            'including', 'several', 'around', 'different', 'away', 'every',
+            'city', 'plan', 'short', 'shorts', 'roundup',
+        })
+
+        vectorizer = TfidfVectorizer(
+            max_features=500,
+            ngram_range=(1, 3),
+            min_df=2,
+            max_df=0.7,
+            stop_words=stop_words,
+            token_pattern=r'(?u)\b[A-Za-z][A-Za-z-]{2,}\b',
+        )
+
+        recent_tfidf = vectorizer.fit_transform(recent_texts)
+        feature_names = vectorizer.get_feature_names_out()
+
+        # Average TF-IDF score per term across recent articles
+        recent_scores = np.asarray(recent_tfidf.mean(axis=0)).flatten()
+
+        # Count term frequency in previous period for momentum
+        if prev_texts:
+            try:
+                prev_tfidf = vectorizer.transform(prev_texts)
+                prev_scores = np.asarray(prev_tfidf.mean(axis=0)).flatten()
+            except Exception:
+                prev_scores = np.zeros_like(recent_scores)
+        else:
+            prev_scores = np.zeros_like(recent_scores)
+
+        # Build topic entries
+        top_indices = np.argsort(recent_scores)[::-1][:top_n * 2]
+
+        for idx in top_indices:
+            term = feature_names[idx]
+            score = float(recent_scores[idx])
+            prev_score = float(prev_scores[idx]) if idx < len(prev_scores) else 0
+
+            if score < 0.01:
+                continue
+
+            # Momentum: how much is this topic accelerating
+            if prev_score > 0:
+                momentum = (score - prev_score) / prev_score
+            elif score > 0:
+                momentum = 1.0  # new topic
+            else:
+                momentum = 0.0
+
+            # Find articles containing this term
+            matching_articles = []
+            term_lower = term.lower()
+            for art in recent_articles:
+                if term_lower in (art.title or '').lower() or term_lower in (art.content or '')[:500].lower():
+                    matching_articles.append(art)
+
+            if not matching_articles:
+                continue
+
+            # Aggregate metadata
+            countries = Counter()
+            sentiments = []
+            for art in matching_articles:
+                if art.country_codes:
+                    for c in art.country_codes:
+                        countries[c] += 1
+                if art.sentiment_score is not None:
+                    sentiments.append(art.sentiment_score)
+
+            topics.append({
+                "term": term,
+                "tfidf_score": round(score, 4),
+                "momentum": round(momentum, 3),
+                "momentum_label": "surging" if momentum > 0.5 else ("rising" if momentum > 0 else ("declining" if momentum < -0.3 else "stable")),
+                "article_count": len(matching_articles),
+                "countries": [{"code": c, "count": n} for c, n in countries.most_common(5)],
+                "sentiment_avg": round(float(np.mean(sentiments)), 3) if sentiments else 0,
+                "sample_titles": [art.title for art in matching_articles[:5]],
+                "event_types": list(set(art.event_type for art in matching_articles if art.event_type))[:5],
+            })
+
+        # Sort by composite score: tfidf * (1 + momentum_bonus)
+        topics.sort(key=lambda t: t["tfidf_score"] * (1 + max(0, t["momentum"])), reverse=True)
+        topics = topics[:top_n]
+
+    except Exception:
+        logger.exception("Trending topic extraction failed")
+    finally:
+        db.close()
+
+    logger.info("Trending topics: %d extracted", len(topics))
+    return topics
+
+
+# ===================================================================
+# 7. Policy Impact Analysis
+# ===================================================================
+
+
+def analyze_policy_impact() -> list[dict[str, Any]]:
+    """
+    Detect policy/regulatory events from news and estimate their economic impact
+    using country economic indicators, trade data, and market reactions.
+    """
+    from backend.models.news import NewsArticle
+    from backend.models.countries import CountryProfile
+
+    db: Session = SessionLocal()
+    impacts = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        d14 = now - timedelta(days=14)
+
+        # Find policy-related articles
+        policy_articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= d14,
+                NewsArticle.event_type.in_(['policy', 'economic', 'election']),
+            )
+            .order_by(NewsArticle.published_at.desc())
+            .all()
+        )
+
+        if not policy_articles:
+            return impacts
+
+        # Policy keywords and their economic sectors
+        policy_sectors = {
+            "tariff": {"sector": "trade", "impact_direction": "negative", "gdp_weight": 0.15},
+            "sanctions": {"sector": "trade", "impact_direction": "negative", "gdp_weight": 0.2},
+            "regulation": {"sector": "business", "impact_direction": "mixed", "gdp_weight": 0.1},
+            "safety act": {"sector": "technology", "impact_direction": "negative", "gdp_weight": 0.08},
+            "data protection": {"sector": "technology", "impact_direction": "mixed", "gdp_weight": 0.08},
+            "tax": {"sector": "fiscal", "impact_direction": "mixed", "gdp_weight": 0.12},
+            "subsidy": {"sector": "industry", "impact_direction": "positive", "gdp_weight": 0.05},
+            "trade deal": {"sector": "trade", "impact_direction": "positive", "gdp_weight": 0.1},
+            "trade agreement": {"sector": "trade", "impact_direction": "positive", "gdp_weight": 0.1},
+            "interest rate": {"sector": "monetary", "impact_direction": "mixed", "gdp_weight": 0.15},
+            "rate hike": {"sector": "monetary", "impact_direction": "negative", "gdp_weight": 0.12},
+            "rate cut": {"sector": "monetary", "impact_direction": "positive", "gdp_weight": 0.12},
+            "deregulat": {"sector": "business", "impact_direction": "positive", "gdp_weight": 0.06},
+            "nationali": {"sector": "industry", "impact_direction": "negative", "gdp_weight": 0.15},
+            "privatiz": {"sector": "industry", "impact_direction": "positive", "gdp_weight": 0.1},
+            "embargo": {"sector": "trade", "impact_direction": "negative", "gdp_weight": 0.2},
+            "ban": {"sector": "trade", "impact_direction": "negative", "gdp_weight": 0.08},
+            "immigration": {"sector": "labor", "impact_direction": "mixed", "gdp_weight": 0.05},
+            "defense spending": {"sector": "military", "impact_direction": "mixed", "gdp_weight": 0.04},
+            "climate": {"sector": "environment", "impact_direction": "mixed", "gdp_weight": 0.06},
+            "ai regulation": {"sector": "technology", "impact_direction": "mixed", "gdp_weight": 0.07},
+        }
+
+        # Get economic context for countries
+        profiles = {p.country_code: p for p in db.query(CountryProfile).all()}
+
+        # Get GDP data
+        gdp_data = {}
+        try:
+            from backend.models.indicators import EconomicIndicator
+            rows = db.execute(text("""
+                SELECT country_code, value FROM economic_indicators
+                WHERE indicator_code = 'NY.GDP.MKTP.CD'
+                ORDER BY year DESC
+            """)).fetchall()
+            for code, val in rows:
+                if code not in gdp_data and val:
+                    gdp_data[code] = val
+        except Exception:
+            pass
+
+        # Get recent market reactions per country
+        market_reactions = {}
+        try:
+            rows = db.execute(text("""
+                SELECT country_code, AVG(daily_return_pct) as avg_ret,
+                       MIN(daily_return_pct) as worst_day
+                FROM market_indices
+                WHERE date >= CURRENT_DATE - INTERVAL '14 days'
+                GROUP BY country_code
+            """)).fetchall()
+            for code, avg_ret, worst in rows:
+                market_reactions[code] = {"avg_return": float(avg_ret or 0), "worst_day": float(worst or 0)}
+        except Exception:
+            pass
+
+        # Analyze each policy article
+        seen_policies = set()
+        for art in policy_articles:
+            title_lower = (art.title or '').lower()
+            content_lower = (art.content or '')[:500].lower()
+            full_text = f"{title_lower} {content_lower}"
+
+            matched_policies = []
+            for keyword, info in policy_sectors.items():
+                if keyword in full_text:
+                    matched_policies.append((keyword, info))
+
+            if not matched_policies:
+                continue
+
+            primary_country = art.primary_country
+            countries = art.country_codes or []
+            if primary_country and primary_country not in countries:
+                countries = [primary_country] + countries
+
+            for country in countries[:2]:
+                policy_key = f"{country}:{matched_policies[0][0]}"
+                if policy_key in seen_policies:
+                    continue
+                seen_policies.add(policy_key)
+
+                profile = profiles.get(country)
+                gdp = gdp_data.get(country, 0)
+                market = market_reactions.get(country, {})
+
+                for keyword, info in matched_policies[:1]:
+                    # Estimate GDP impact
+                    gdp_impact_pct = info["gdp_weight"]
+                    if info["impact_direction"] == "negative":
+                        gdp_impact_pct = -gdp_impact_pct
+                    elif info["impact_direction"] == "mixed":
+                        gdp_impact_pct = gdp_impact_pct * (art.sentiment_score or 0)
+
+                    gdp_impact_usd = gdp * abs(gdp_impact_pct) if gdp else 0
+
+                    impact = {
+                        "country_code": country,
+                        "policy_type": keyword,
+                        "sector": info["sector"],
+                        "title": art.title,
+                        "source": art.source_name,
+                        "date": art.published_at.isoformat() if art.published_at else None,
+                        "url": art.source_url,
+                        "sentiment": art.sentiment_score,
+                        "impact_direction": info["impact_direction"],
+                        "estimated_gdp_impact_pct": round(gdp_impact_pct * 100, 2),
+                        "estimated_gdp_impact_usd": round(gdp_impact_usd, 0),
+                        "market_reaction": market,
+                        "country_risk": profile.overall_risk if profile else None,
+                        "severity": art.severity or 0.5,
+                    }
+                    impacts.append(impact)
+
+        impacts.sort(key=lambda x: abs(x.get("estimated_gdp_impact_pct", 0)), reverse=True)
+
+    except Exception:
+        logger.exception("Policy impact analysis failed")
+    finally:
+        db.close()
+
+    logger.info("Policy impact analysis: %d impacts assessed", len(impacts))
+    return impacts
+
+
+# ===================================================================
+# 8. Cyber-Business Impact Analysis
+# ===================================================================
+
+
+def analyze_cyber_business_impact() -> list[dict[str, Any]]:
+    """
+    When a major cyber attack hits, estimate business impact using severity,
+    target sector, affected entities, and historical cost data.
+    """
+    from backend.models.cyber import CyberThreat
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    impacts = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        d7 = now - timedelta(days=7)
+
+        # Get recent high-severity cyber threats
+        threats = (
+            db.query(CyberThreat)
+            .filter(CyberThreat.created_at >= d7)
+            .order_by(CyberThreat.severity.desc().nullslast())
+            .limit(100)
+            .all()
+        )
+
+        # Average cost per incident by type (industry estimates in USD millions)
+        cost_estimates = {
+            "ransomware": 4.5,
+            "data_breach": 4.4,
+            "apt": 6.0,
+            "supply_chain": 8.0,
+            "ddos": 0.5,
+            "phishing": 1.2,
+            "zero_day": 5.0,
+            "malware": 2.0,
+            "vulnerability": 1.5,
+        }
+
+        # Sector multipliers (critical infrastructure costs more)
+        sector_multipliers = {
+            "financial": 2.5,
+            "healthcare": 2.0,
+            "energy": 2.0,
+            "government": 1.8,
+            "technology": 1.5,
+            "manufacturing": 1.3,
+            "retail": 1.0,
+            "education": 0.8,
+            "telecommunications": 1.7,
+        }
+
+        # Find related news articles for each major threat
+        for threat in threats:
+            severity = threat.severity or 0.3
+            if severity < 0.5:
+                continue
+
+            threat_type = (threat.threat_type or 'malware').lower()
+            base_cost = cost_estimates.get(threat_type, 2.0)
+
+            # Try to find the target sector from the description or related articles
+            desc_lower = (threat.description or '').lower()
+            sector = "general"
+            sector_mult = 1.0
+            for s, mult in sector_multipliers.items():
+                if s in desc_lower:
+                    sector = s
+                    sector_mult = mult
+                    break
+
+            estimated_cost = base_cost * sector_mult * severity * 1e6
+
+            # Find related articles
+            related_articles = []
+            if threat.description:
+                search_terms = threat.description.split()[:3]
+                for term in search_terms:
+                    if len(term) > 4:
+                        arts = (
+                            db.query(NewsArticle)
+                            .filter(
+                                NewsArticle.published_at >= d7,
+                                NewsArticle.title.ilike(f"%{term}%"),
+                            )
+                            .limit(3)
+                            .all()
+                        )
+                        related_articles.extend(arts)
+                        if related_articles:
+                            break
+
+            impact = {
+                "threat_id": threat.id,
+                "threat_type": threat.threat_type,
+                "description": threat.description,
+                "severity": severity,
+                "affected_sector": sector,
+                "estimated_cost_usd": round(estimated_cost, 0),
+                "cost_basis": f"${base_cost}M base × {sector_mult} sector × {severity:.1f} severity",
+                "attributed_country": threat.attributed_country,
+                "created_at": threat.created_at.isoformat() if threat.created_at else None,
+                "related_articles": [
+                    {"title": a.title, "url": a.source_url}
+                    for a in related_articles[:3]
+                ],
+                "business_disruption_days": int(severity * 14),
+                "data_records_at_risk": int(severity * 1e6) if threat_type in ('data_breach', 'ransomware') else 0,
+            }
+            impacts.append(impact)
+
+        impacts.sort(key=lambda x: x["estimated_cost_usd"], reverse=True)
+
+    except Exception:
+        logger.exception("Cyber business impact analysis failed")
+    finally:
+        db.close()
+
+    logger.info("Cyber business impact: %d high-impact threats assessed", len(impacts))
+    return impacts
+
+
+# ===================================================================
+# 9. Continuous Correlation Discovery
+# ===================================================================
+
+
+async def run_continuous_discovery():
+    """
+    Runs every 30 minutes to discover NEW correlations incrementally.
+    Unlike the full correlation run, this focuses on recent data changes.
+    """
+    import asyncio
+    logger.info("Running continuous correlation discovery")
+
+    try:
+        from backend.analysis.correlation import (
+            correlate_news_sentiment,
+            correlate_market_conflict,
+            build_causal_chains,
+        )
+        news_corrs = await asyncio.to_thread(correlate_news_sentiment)
+        market_corrs = await asyncio.to_thread(correlate_market_conflict)
+        causal = await asyncio.to_thread(build_causal_chains)
+
+        logger.info(
+            "Continuous discovery: %d news sentiment, %d market, %d causal chains",
+            len(news_corrs), len(market_corrs), len(causal)
+        )
+    except Exception:
+        logger.exception("Continuous discovery failed")
+
+    try:
+        topics = await asyncio.to_thread(extract_trending_topics)
+        logger.info("Refreshed trending topics: %d", len(topics))
+    except Exception:
+        logger.exception("Trending topics refresh failed")
+
+
+# ===================================================================
+# 10. Entity Resolution and Deduplication
+# ===================================================================
+
+_TITLE_PREFIXES = [
+    "president ", "prime minister ", "minister ", "dr. ", "mr. ", "mrs. ",
+    "ms. ", "sir ", "lord ", "lady ", "general ", "admiral ", "colonel ",
+    "king ", "queen ", "prince ", "princess ", "sultan ", "emir ",
+    "ayatollah ", "sheikh ", "senator ", "governor ", "mayor ",
+    "chancellor ", "secretary ", "ambassador ",
+]
+
+
+def _strip_titles(name: str) -> str:
+    """Remove honorifics/titles from a name for comparison purposes."""
+    lowered = name.lower().strip()
+    for prefix in _TITLE_PREFIXES:
+        if lowered.startswith(prefix):
+            lowered = lowered[len(prefix):]
+            break
+    return lowered.strip()
+
+
+def resolve_entities(similarity_threshold: float = 0.85) -> dict[str, int]:
+    """
+    Find and merge duplicate Entity records using fuzzy name matching
+    and embedding similarity.
+
+    Returns {"groups_found": N, "entities_merged": M}.
+    """
+    from backend.models.entities import Entity, EntityEmbedding, EntityRelationship
+
+    db: Session = SessionLocal()
+    stats = {"groups_found": 0, "entities_merged": 0}
+
+    try:
+        entities = db.query(Entity).filter(Entity.active.is_(True)).all()
+        if len(entities) < 2:
+            return stats
+
+        # --- Strategy A: Fuzzy name matching within same type ---
+        type_groups: dict[str, list[Entity]] = defaultdict(list)
+        for ent in entities:
+            type_groups[ent.entity_type].append(ent)
+
+        # Union-find for grouping duplicates
+        parent: dict[int, int] = {e.id: e.id for e in entities}
+
+        def find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a: int, b: int) -> None:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+
+        for etype, group in type_groups.items():
+            if len(group) < 2:
+                continue
+            for i in range(len(group)):
+                name_i = _strip_titles(group[i].name)
+                if len(name_i) < 3:
+                    continue
+                for j in range(i + 1, len(group)):
+                    name_j = _strip_titles(group[j].name)
+                    if len(name_j) < 3:
+                        continue
+                    if _fuzzy_ratio(name_i, name_j) >= similarity_threshold:
+                        union(group[i].id, group[j].id)
+
+        # --- Strategy B: Embedding similarity ---
+        embeddings = db.query(EntityEmbedding).all()
+        if len(embeddings) >= 2:
+            emb_map: dict[int, np.ndarray] = {}
+            for emb in embeddings:
+                if emb.embedding:
+                    emb_map[emb.entity_id] = np.array(emb.embedding, dtype=np.float32)
+
+            emb_ids = list(emb_map.keys())
+            for i in range(len(emb_ids)):
+                for j in range(i + 1, len(emb_ids)):
+                    eid_a, eid_b = emb_ids[i], emb_ids[j]
+                    # Only merge via embedding if same type
+                    ent_a = next((e for e in entities if e.id == eid_a), None)
+                    ent_b = next((e for e in entities if e.id == eid_b), None)
+                    if ent_a and ent_b and ent_a.entity_type == ent_b.entity_type:
+                        sim = _cosine_similarity(emb_map[eid_a], emb_map[eid_b])
+                        if sim >= similarity_threshold:
+                            union(eid_a, eid_b)
+
+        # --- Collect merge groups ---
+        groups: dict[int, list[Entity]] = defaultdict(list)
+        entity_by_id = {e.id: e for e in entities}
+        for ent in entities:
+            root = find(ent.id)
+            groups[root].append(ent)
+
+        merge_groups = {k: v for k, v in groups.items() if len(v) > 1}
+        stats["groups_found"] = len(merge_groups)
+
+        # --- Execute merges ---
+        for _root, members in merge_groups.items():
+            # Pick canonical: longest name
+            canonical = max(members, key=lambda e: len(e.name))
+            others = [m for m in members if m.id != canonical.id]
+
+            # Collect aliases
+            all_aliases = list(canonical.aliases or [])
+            for other in others:
+                if other.name not in all_aliases and other.name != canonical.name:
+                    all_aliases.append(other.name)
+                for alias in (other.aliases or []):
+                    if isinstance(alias, str) and alias not in all_aliases:
+                        all_aliases.append(alias)
+
+            canonical.aliases = all_aliases
+
+            # Migrate relationships and deactivate
+            for other in others:
+                # Update outgoing relationships
+                out_rels = (
+                    db.query(EntityRelationship)
+                    .filter(EntityRelationship.source_entity_id == other.id)
+                    .all()
+                )
+                for rel in out_rels:
+                    rel.source_entity_id = canonical.id
+
+                # Update incoming relationships
+                in_rels = (
+                    db.query(EntityRelationship)
+                    .filter(EntityRelationship.target_entity_id == other.id)
+                    .all()
+                )
+                for rel in in_rels:
+                    rel.target_entity_id = canonical.id
+
+                other.active = False
+                stats["entities_merged"] += 1
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        logger.exception("Entity resolution failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Entity resolution: %s", stats)
+    return stats
+
+
+# ===================================================================
+# 11. Escalation Forecasting
+# ===================================================================
+
+
+def forecast_escalation(
+    days_lookback: int = 30,
+    days_forecast: int = 7,
+) -> list[dict[str, Any]]:
+    """
+    Multi-source escalation risk predictor blending:
+      - Country risk profiles (conflict, political, unrest scores)
+      - GDELT event trends (normalised against per-country baseline)
+      - RSS/news sentiment per country
+      - Active conflict zone data
+      - Sanctions pressure
+    Returns countries sorted by composite risk (descending).
+    """
+    from backend.models.events import GeopoliticalEvent
+    from backend.models.news import NewsArticle
+    from backend.models.countries import CountryProfile, Country
+    from sqlalchemy import text
+
+    db: Session = SessionLocal()
+    forecasts: list[dict[str, Any]] = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        lookback_start = now - timedelta(days=days_lookback)
+
+        country_names: dict[str, str] = {
+            c.code: c.name for c in db.query(Country).all()
+        }
+
+        # ── 1. Country risk profiles (pre-computed, 0-100 scale) ──
+        profiles: dict[str, CountryProfile] = {}
+        for p in db.query(CountryProfile).all():
+            profiles[p.country_code] = p
+
+        # ── 2. GDELT events grouped by country ──
+        events = (
+            db.query(GeopoliticalEvent)
+            .filter(GeopoliticalEvent.event_date >= lookback_start)
+            .all()
+        )
+        CONFLICT_CATS = {"armed_conflict", "protest", "terrorism"}
+        gdelt_by_country: dict[str, list] = defaultdict(list)
+        for ev in events:
+            cc = ev.actor1_country
+            if cc and len(cc) == 3:
+                gdelt_by_country[cc].append(ev)
+
+        # ── 3. News articles grouped by country ──
+        articles = (
+            db.query(NewsArticle)
+            .filter(NewsArticle.published_at >= lookback_start)
+            .all()
+        )
+        NEWS_CONFLICT_TYPES = {"conflict", "terrorism", "protest", "cyber_attack"}
+        news_by_country: dict[str, list] = defaultdict(list)
+        for a in articles:
+            for cc in (a.country_codes or []):
+                if cc and len(cc) == 3:
+                    news_by_country[cc].append(a)
+
+        # ── 4. Active conflict zones ──
+        # Only primary_country gets full intensity. countries_involved
+        # get a reduced signal — they're participants, not the theatre.
+        # Cyber/ransomware conflicts are excluded (already in cyber_risk profile).
+        conflict_countries: set[str] = set()
+        conflict_intensity: dict[str, float] = {}
+        ACTIVE_STATUSES = ('active_combat', 'escalating', 'stalemate', 'active')
+        CYBER_KEYWORDS = {'cyber', 'ransomware', 'hack'}
+        try:
+            rows = db.execute(text(
+                "SELECT primary_country, countries_involved, intensity_score, "
+                "status, name FROM conflict_zones"
+            )).fetchall()
+            for row in rows:
+                status = (row[3] or "").lower()
+                if status not in ACTIVE_STATUSES:
+                    continue
+                name_lower = (row[4] or "").lower()
+                if any(kw in name_lower for kw in CYBER_KEYWORDS):
+                    continue
+                intensity = float(row[2] or 50)
+                primary = row[0]
+                involved = row[1] or []
+                if primary:
+                    conflict_countries.add(primary)
+                    conflict_intensity[primary] = max(
+                        conflict_intensity.get(primary, 0), intensity,
+                    )
+                for c in (involved if isinstance(involved, list) else []):
+                    if c and len(c) == 3:
+                        conflict_countries.add(c)
+                        if c == primary:
+                            continue
+                        mult = 1.0 if not primary else 0.5
+                        conflict_intensity[c] = max(
+                            conflict_intensity.get(c, 0), intensity * mult,
+                        )
+        except Exception:
+            pass
+
+        # ── 4b. Direct conflict event signal from conflict_events table ──
+        # This provides ground-truth anchoring — actual recorded violence.
+        conflict_event_counts: dict[str, int] = {}
+        conflict_fatalities: dict[str, int] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT country_code, COUNT(*), COALESCE(SUM(fatalities),0) "
+                "FROM conflict_events "
+                "WHERE event_date >= :cutoff AND country_code IS NOT NULL "
+                "GROUP BY country_code"
+            ), {"cutoff": lookback_start}).fetchall()
+            for row in rows:
+                conflict_event_counts[row[0]] = int(row[1])
+                conflict_fatalities[row[0]] = int(row[2])
+        except Exception:
+            pass
+
+        # ── 5. Sanctions pressure ──
+        sanctions_count: dict[str, int] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT country_code, COUNT(*) FROM sanction_entries "
+                "WHERE country_code IS NOT NULL AND active = true "
+                "GROUP BY country_code"
+            )).fetchall()
+            for row in rows:
+                sanctions_count[row[0]] = row[1]
+        except Exception:
+            pass
+        max_sanctions = max(sanctions_count.values()) if sanctions_count else 1
+
+        # ── 6. Economic stress indicators ──
+        econ_stress: dict[str, dict] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT country_code, indicator_code, value, year "
+                "FROM economic_indicators "
+                "WHERE indicator_code IN ("
+                "  'FP.CPI.TOTL.ZG',"     # inflation
+                "  'GC.DOD.TOTL.GD.ZS',"  # debt/GDP
+                "  'SL.UEM.TOTL.ZS',"     # unemployment
+                "  'NY.GDP.MKTP.KD.ZG',"  # GDP growth
+                "  'BN.CAB.XOKA.GD.ZS'"   # current account
+                ") ORDER BY year DESC"
+            )).fetchall()
+            for row in rows:
+                cc_e, ind, val, yr = row[0], row[1], row[2], row[3]
+                if cc_e not in econ_stress:
+                    econ_stress[cc_e] = {}
+                if ind not in econ_stress[cc_e]:
+                    econ_stress[cc_e][ind] = float(val) if val is not None else None
+        except Exception:
+            pass
+
+        # ── 7. Trade exposure / energy dependency ──
+        trade_concentration: dict[str, float] = {}
+        energy_dep: dict[str, float] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT reporter_code, MAX(import_dependency) "
+                "FROM trade_flows "
+                "WHERE reporter_code IS NOT NULL AND import_dependency IS NOT NULL "
+                "GROUP BY reporter_code"
+            )).fetchall()
+            for row in rows:
+                trade_concentration[row[0]] = min(1.0, float(row[1] or 0) / 30.0)
+        except Exception:
+            pass
+        try:
+            rows = db.execute(text(
+                "SELECT importer_code, MAX(pct_of_importer_demand) "
+                "FROM energy_dependencies "
+                "WHERE importer_code IS NOT NULL "
+                "GROUP BY importer_code"
+            )).fetchall()
+            for row in rows:
+                energy_dep[row[0]] = min(1.0, float(row[1] or 0))
+        except Exception:
+            pass
+
+        # ── 8. Market volatility per country ──
+        market_volatility: dict[str, float] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT country_code, "
+                "  STDDEV(daily_return_pct) as vol, "
+                "  AVG(daily_return_pct) as avg_chg, "
+                "  COUNT(*) as n "
+                "FROM market_indices "
+                "WHERE date >= :cutoff AND country_code IS NOT NULL AND daily_return_pct IS NOT NULL "
+                "GROUP BY country_code "
+                "HAVING COUNT(*) >= 5"
+            ), {"cutoff": lookback_start}).fetchall()
+            for row in rows:
+                cc_m, vol, avg_chg, n = row[0], float(row[1] or 0), float(row[2] or 0), int(row[3])
+                vol_signal = min(1.0, vol / 3.0)
+                decline_signal = min(1.0, max(0.0, -avg_chg / 2.0))
+                market_volatility[cc_m] = 0.6 * vol_signal + 0.4 * decline_signal
+        except Exception:
+            pass
+
+        # ── 9. Pressure tag aggregation ──
+        pressure_by_country: dict[str, dict] = {}
+        try:
+            for a in articles:
+                cc_p = None
+                for cc_code in (a.country_codes or []):
+                    if cc_code and len(cc_code) == 3:
+                        cc_p = cc_code
+                        break
+                if not cc_p:
+                    continue
+                for pt in (a.pressure_tags or []):
+                    tag = pt.get("tag")
+                    if not tag:
+                        continue
+                    if cc_p not in pressure_by_country:
+                        pressure_by_country[cc_p] = {}
+                    pressure_by_country[cc_p][tag] = pressure_by_country[cc_p].get(tag, 0) + 1
+        except Exception:
+            pass
+
+        # ── 10. Policy activity signal ──
+        policy_intensity: dict[str, float] = {}
+        try:
+            rows = db.execute(text(
+                "SELECT issuing_country, count(*) as cnt, "
+                "  count(CASE WHEN policy_type IN ('sanction','sanctions','embargo','export_control') THEN 1 END) as coercive "
+                "FROM policies "
+                "WHERE effective_date >= :cutoff AND issuing_country IS NOT NULL "
+                "GROUP BY issuing_country"
+            ), {"cutoff": lookback_start}).fetchall()
+            for row in rows:
+                cc_pol, cnt, coercive = row[0], int(row[1]), int(row[2])
+                activity = min(1.0, cnt / 30.0)
+                coercive_ratio = coercive / max(cnt, 1)
+                policy_intensity[cc_pol] = 0.4 * activity + 0.6 * coercive_ratio
+        except Exception:
+            pass
+
+        # ── Collect all country codes that appear in any source ──
+        all_codes = (
+            set(profiles.keys())
+            | set(gdelt_by_country.keys())
+            | set(news_by_country.keys())
+            | conflict_countries
+        )
+
+        for cc in all_codes:
+            if cc not in country_names:
+                continue
+
+            profile = profiles.get(cc)
+            g_events = gdelt_by_country.get(cc, [])
+            n_articles = news_by_country.get(cc, [])
+
+            # Skip countries with almost no data
+            if not profile and len(g_events) < 3 and len(n_articles) < 2:
+                continue
+
+            # ── A. Profile risk (0-1) ──
+            if profile:
+                profile_risk = (
+                    0.30 * (profile.conflict_risk or 0)
+                    + 0.25 * (profile.political_risk or 0)
+                    + 0.20 * (profile.civil_unrest_risk or 0)
+                    + 0.15 * (profile.economic_risk or 0)
+                    + 0.10 * (profile.cyber_risk or 0)
+                ) / 100.0
+            else:
+                profile_risk = 0.0
+
+            # ── B. GDELT conflict signal (0-1) ──
+            if g_events and len(g_events) >= 5:
+                conflict_count = sum(
+                    1 for ev in g_events
+                    if (ev.event_category or "").lower() in CONFLICT_CATS
+                )
+                gdelt_conflict_ratio = conflict_count / len(g_events)
+                all_goldstein = [
+                    ev.goldstein_scale for ev in g_events
+                    if ev.goldstein_scale is not None
+                ]
+                avg_goldstein = float(np.mean(all_goldstein)) if all_goldstein else 0.0
+                goldstein_signal = max(0.0, min(1.0, (5.0 - avg_goldstein) / 10.0))
+                gdelt_signal = 0.5 * gdelt_conflict_ratio + 0.5 * goldstein_signal
+            elif g_events:
+                all_goldstein = [ev.goldstein_scale for ev in g_events if ev.goldstein_scale is not None]
+                avg_goldstein = float(np.mean(all_goldstein)) if all_goldstein else 0.0
+                gdelt_conflict_ratio = 0.0
+                gdelt_signal = 0.0
+            else:
+                gdelt_signal = 0.0
+                gdelt_conflict_ratio = 0.0
+                avg_goldstein = 0.0
+
+            # ── C. News sentiment signal (0-1) ──
+            if n_articles and len(n_articles) >= 3:
+                sentiments = [
+                    a.sentiment_score for a in n_articles
+                    if a.sentiment_score is not None
+                ]
+                avg_news_sentiment = float(np.mean(sentiments)) if sentiments else 0.0
+                news_sentiment_risk = max(0.0, min(1.0, (0.0 - avg_news_sentiment) / 1.0))
+
+                news_conflict_count = sum(
+                    1 for a in n_articles
+                    if (a.event_type or "").lower() in NEWS_CONFLICT_TYPES
+                )
+                news_conflict_ratio = news_conflict_count / len(n_articles)
+
+                news_signal = 0.6 * news_sentiment_risk + 0.4 * news_conflict_ratio
+                if len(n_articles) < 10:
+                    news_signal *= len(n_articles) / 10.0
+            elif n_articles:
+                sentiments = [a.sentiment_score for a in n_articles if a.sentiment_score is not None]
+                avg_news_sentiment = float(np.mean(sentiments)) if sentiments else 0.0
+                news_conflict_ratio = 0.0
+                news_signal = 0.0
+            else:
+                news_signal = 0.0
+                avg_news_sentiment = 0.0
+                news_conflict_ratio = 0.0
+
+            # ── D. Conflict zone signal (0 or 0.3-1.0) ──
+            if cc in conflict_countries:
+                cz_intensity = conflict_intensity.get(cc, 0.5)
+                conflict_zone_signal = max(0.3, min(1.0, cz_intensity))
+            else:
+                conflict_zone_signal = 0.0
+
+            # ── D2. Direct conflict event signal (ground truth) ──
+            ce_count = conflict_event_counts.get(cc, 0)
+            ce_fatal = conflict_fatalities.get(cc, 0)
+            if ce_count > 0:
+                count_signal = min(1.0, ce_count / 50.0)
+                fatality_signal = min(1.0, ce_fatal / 200.0)
+                conflict_event_signal = 0.4 * count_signal + 0.6 * fatality_signal
+            else:
+                conflict_event_signal = 0.0
+
+            # ── E. Sanctions pressure (0-1) ──
+            sc = sanctions_count.get(cc, 0)
+            sanctions_signal = min(1.0, sc / max(max_sanctions * 0.3, 1))
+
+            # ── F. Event volume spike (normalised) ──
+            if g_events:
+                d7 = now - timedelta(days=7)
+                recent_count = sum(1 for ev in g_events if ev.event_date and ev.event_date >= d7)
+                prior_count = len(g_events) - recent_count
+                prior_daily = prior_count / max(days_lookback - 7, 1)
+                recent_daily = recent_count / 7.0
+                if prior_daily > 0:
+                    spike_ratio = recent_daily / prior_daily
+                    volume_spike = max(0.0, min(1.0, (spike_ratio - 1.0) / 2.0))
+                else:
+                    volume_spike = 0.5 if recent_count > 0 else 0.0
+            else:
+                volume_spike = 0.0
+
+            # ── G. Economic stress signal (0-1) ──
+            # Weighted average of macro stress indicators
+            econ = econ_stress.get(cc, {})
+            econ_components = []
+            econ_weights = []
+            inflation = econ.get('FP.CPI.TOTL.ZG')
+            if inflation is not None:
+                econ_components.append(min(1.0, max(0.0, inflation / 100.0)))
+                econ_weights.append(0.30)
+            debt_gdp = econ.get('GC.DOD.TOTL.GD.ZS')
+            if debt_gdp is not None:
+                econ_components.append(min(1.0, max(0.0, debt_gdp / 150.0)))
+                econ_weights.append(0.20)
+            unemployment = econ.get('SL.UEM.TOTL.ZS')
+            if unemployment is not None:
+                econ_components.append(min(1.0, max(0.0, unemployment / 25.0)))
+                econ_weights.append(0.20)
+            gdp_growth = econ.get('NY.GDP.MKTP.KD.ZG')
+            if gdp_growth is not None:
+                econ_components.append(min(1.0, max(0.0, (2.0 - gdp_growth) / 10.0)))
+                econ_weights.append(0.15)
+            current_acct = econ.get('BN.CAB.XOKA.GD.ZS')
+            if current_acct is not None:
+                econ_components.append(min(1.0, max(0.0, (-current_acct) / 15.0)))
+                econ_weights.append(0.15)
+            if econ_components:
+                total_w = sum(econ_weights)
+                economic_stress = sum(c * w for c, w in zip(econ_components, econ_weights)) / total_w
+            else:
+                economic_stress = 0.0
+
+            # ── H. External dependency signal (0-1) ──
+            # Dependency only matters for escalation if the country is
+            # already unstable. Stable countries absorb supply shocks.
+            energy_signal = energy_dep.get(cc, 0.0)
+            trade_signal = trade_concentration.get(cc, 0.0)
+            if energy_signal > 0 and trade_signal > 0:
+                dependency_signal = 0.6 * energy_signal + 0.4 * trade_signal
+            else:
+                dependency_signal = energy_signal + trade_signal
+            if profile_risk < 0.35:
+                dependency_signal *= (profile_risk / 0.35)
+
+            # ── I. Pressure diversity signal (0-1) ──
+            # Intensity-weighted: what fraction of articles carry high-risk
+            # pressure tags matters more than raw category count.
+            cc_pressures = pressure_by_country.get(cc, {})
+            HIGH_RISK_PRESSURES = {"conflict", "political_instability", "migration",
+                                    "fiscal", "public_sentiment"}
+            pressure_total = sum(cc_pressures.values())
+            high_risk_pressure_count = sum(
+                v for k, v in cc_pressures.items() if k in HIGH_RISK_PRESSURES
+            )
+            if pressure_total > 0:
+                article_scale = 1 + 2 * math.log1p(len(n_articles))
+                pressure_diversity = min(1.0, len(cc_pressures) / article_scale)
+                pressure_intensity = min(1.0, high_risk_pressure_count / max(len(n_articles), 1))
+                pressure_signal = 0.3 * pressure_diversity + 0.7 * pressure_intensity
+                if len(n_articles) < 10:
+                    pressure_signal *= len(n_articles) / 10.0
+            else:
+                pressure_signal = 0.0
+
+            # ── J. Market volatility signal (0-1) ──
+            market_signal = market_volatility.get(cc, 0.0)
+
+            # ── K. Policy activity signal (0-1) ──
+            policy_signal = policy_intensity.get(cc, 0.0)
+
+            # ── Composite risk score ──
+            # 12 factors, weights sum to 1.0.
+            # conflict_event_signal is the strongest anchor — real recorded violence.
+            risk = (
+                0.12 * profile_risk
+                + 0.08 * news_signal
+                + 0.05 * gdelt_signal
+                + 0.10 * conflict_zone_signal
+                + 0.25 * conflict_event_signal
+                + 0.06 * sanctions_signal
+                + 0.02 * volume_spike
+                + 0.08 * economic_stress
+                + 0.05 * dependency_signal
+                + 0.07 * pressure_signal
+                + 0.07 * market_signal
+                + 0.05 * policy_signal
+            )
+            # Reality floor: active combat with significant fatalities
+            # must produce a minimum score regardless of other factors.
+            if ce_fatal >= 100:
+                risk = max(risk, 0.55 + min(0.25, ce_fatal / 2000.0))
+            elif ce_fatal >= 20:
+                risk = max(risk, 0.35 + min(0.15, ce_fatal / 500.0))
+            elif ce_count >= 10:
+                risk = max(risk, 0.25)
+            risk = round(min(1.0, max(0.0, risk)), 3)
+
+            if risk < 0.05:
+                continue
+
+            trend_label = (
+                "escalating" if risk > 0.6
+                else "elevated" if risk > 0.4
+                else "moderate" if risk > 0.2
+                else "stable"
+            )
+
+            forecasts.append({
+                "country_code": cc,
+                "country_name": country_names.get(cc, cc),
+                "risk_score": risk,
+                "trend": trend_label,
+                "event_count": len(g_events),
+                "news_count": len(n_articles),
+                "has_active_conflict": cc in conflict_countries,
+                "conflict_event_count": ce_count,
+                "fatalities": ce_fatal,
+                "factors": {
+                    "profile_risk": round(profile_risk, 3),
+                    "conflict_events": round(conflict_event_signal, 3),
+                    "news_signal": round(news_signal, 3),
+                    "gdelt_signal": round(gdelt_signal, 3),
+                    "conflict_zone": round(conflict_zone_signal, 3),
+                    "sanctions_pressure": round(sanctions_signal, 3),
+                    "volume_spike": round(volume_spike, 3),
+                    "economic_stress": round(economic_stress, 3),
+                    "dependency_risk": round(dependency_signal, 3),
+                    "pressure_signal": round(pressure_signal, 3),
+                    "market_volatility": round(market_signal, 3),
+                    "policy_activity": round(policy_signal, 3),
+                    "avg_news_sentiment": round(avg_news_sentiment, 3),
+                    "avg_goldstein": round(avg_goldstein, 2),
+                    "gdelt_conflict_ratio": round(gdelt_conflict_ratio, 3),
+                    "news_conflict_ratio": round(news_conflict_ratio, 3),
+                },
+                "economic_detail": {
+                    "inflation": round(inflation, 1) if inflation is not None else None,
+                    "debt_to_gdp": round(debt_gdp, 1) if debt_gdp is not None else None,
+                    "unemployment": round(unemployment, 1) if unemployment is not None else None,
+                    "gdp_growth": round(gdp_growth, 1) if gdp_growth is not None else None,
+                    "current_account": round(current_acct, 1) if current_acct is not None else None,
+                },
+                "dependency_detail": {
+                    "energy_dependency_pct": round(energy_signal * 100, 1),
+                    "trade_exposure": round(trade_signal * 100, 1),
+                },
+                "pressure_detail": {
+                    k: v for k, v in sorted(
+                        cc_pressures.items(), key=lambda x: x[1], reverse=True
+                    )
+                } if cc_pressures else {},
+            })
+
+        forecasts.sort(key=lambda f: f["risk_score"], reverse=True)
+
+    except Exception:
+        logger.exception("Escalation forecasting failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Escalation forecast: %d countries assessed", len(forecasts))
+    return forecasts
+
+
+# ===================================================================
+# 12. Narrative Tracking and Evolution
+# ===================================================================
+
+
+def track_narratives(days: int = 14) -> list[dict[str, Any]]:
+    """
+    Track how news narratives (clusters) evolve over time by comparing
+    current-period clusters against previous-period clusters using
+    embedding centroids.
+    """
+    from backend.models.news import NewsArticle, NewsCluster, NewsClusterArticle
+
+    db: Session = SessionLocal()
+    narratives: list[dict[str, Any]] = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        current_start = now - timedelta(days=days)
+        prev_start = now - timedelta(days=days * 2)
+
+        current_clusters = (
+            db.query(NewsCluster)
+            .filter(NewsCluster.created_at >= current_start)
+            .all()
+        )
+        prev_clusters = (
+            db.query(NewsCluster)
+            .filter(
+                NewsCluster.created_at >= prev_start,
+                NewsCluster.created_at < current_start,
+            )
+            .all()
+        )
+
+        if not current_clusters:
+            return narratives
+
+        def _cluster_centroid(cluster: NewsCluster) -> np.ndarray | None:
+            links = (
+                db.query(NewsClusterArticle)
+                .filter(NewsClusterArticle.cluster_id == cluster.id)
+                .all()
+            )
+            if not links:
+                return None
+            article_ids = [l.article_id for l in links]
+            articles = (
+                db.query(NewsArticle)
+                .filter(
+                    NewsArticle.id.in_(article_ids),
+                    NewsArticle.embedding_vector.isnot(None),
+                )
+                .all()
+            )
+            if not articles:
+                return None
+            vecs = np.array(
+                [a.embedding_vector for a in articles], dtype=np.float32
+            )
+            return vecs.mean(axis=0)
+
+        # Compute centroids for previous clusters
+        prev_centroids: list[tuple[NewsCluster, np.ndarray]] = []
+        for pc in prev_clusters:
+            centroid = _cluster_centroid(pc)
+            if centroid is not None:
+                prev_centroids.append((pc, centroid))
+
+        for cluster in current_clusters:
+            current_centroid = _cluster_centroid(cluster)
+
+            narrative_entry: dict[str, Any] = {
+                "narrative": cluster.cluster_label or "Unlabeled",
+                "cluster_id": cluster.id,
+                "article_count": cluster.article_count or 0,
+                "sentiment": round(cluster.avg_sentiment or 0, 3),
+                "countries": cluster.countries_involved or [],
+                "category": cluster.dominant_category or "general",
+                "first_seen": (
+                    cluster.first_article_date.isoformat()
+                    if cluster.first_article_date else None
+                ),
+                "latest": (
+                    cluster.latest_article_date.isoformat()
+                    if cluster.latest_article_date else None
+                ),
+                "status": "new",
+                "article_count_change": cluster.article_count or 0,
+                "sentiment_shift": 0.0,
+                "countries_added": cluster.countries_involved or [],
+                "matched_previous": None,
+            }
+
+            # Try to match against previous clusters
+            if current_centroid is not None and prev_centroids:
+                best_sim = 0.0
+                best_prev: NewsCluster | None = None
+                for pc, pc_centroid in prev_centroids:
+                    sim = _cosine_similarity(current_centroid, pc_centroid)
+                    if sim > best_sim:
+                        best_sim = sim
+                        best_prev = pc
+
+                if best_sim >= 0.7 and best_prev is not None:
+                    prev_count = best_prev.article_count or 0
+                    curr_count = cluster.article_count or 0
+                    count_change = curr_count - prev_count
+
+                    prev_sentiment = best_prev.avg_sentiment or 0
+                    curr_sentiment = cluster.avg_sentiment or 0
+                    sentiment_shift = round(curr_sentiment - prev_sentiment, 3)
+
+                    prev_countries = set(best_prev.countries_involved or [])
+                    curr_countries = set(cluster.countries_involved or [])
+                    new_countries = list(curr_countries - prev_countries)
+
+                    if count_change > 2:
+                        status = "growing"
+                    elif count_change < -2:
+                        status = "declining"
+                    else:
+                        status = "stable"
+
+                    narrative_entry.update({
+                        "status": status,
+                        "article_count_change": count_change,
+                        "sentiment_shift": sentiment_shift,
+                        "countries_added": new_countries,
+                        "matched_previous": best_prev.cluster_label,
+                        "similarity": round(best_sim, 3),
+                        "first_seen": (
+                            best_prev.first_article_date.isoformat()
+                            if best_prev.first_article_date else narrative_entry["first_seen"]
+                        ),
+                    })
+
+            narratives.append(narrative_entry)
+
+        # Sort: evolving/growing first, then by article count
+        status_priority = {"growing": 0, "declining": 1, "new": 2, "stable": 3}
+        narratives.sort(
+            key=lambda n: (
+                status_priority.get(n["status"], 9),
+                -abs(n["article_count_change"]),
+            )
+        )
+
+    except Exception:
+        logger.exception("Narrative tracking failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Narrative tracking: %d narratives tracked", len(narratives))
+    return narratives
+
+
+# ===================================================================
+# 12b. Entity Relationship Extraction (Knowledge Graph)
+# ===================================================================
+
+
+_SPACY_TYPE_MAP = {"PERSON": "person", "ORG": "organization", "GPE": "location",
+                   "NORP": "group", "EVENT": "event", "FAC": "organization",
+                   "PRODUCT": "organization", "WORK_OF_ART": "event"}
+
+_REL_TYPE_MAP = {
+    ("person", "organization"): "affiliated_with",
+    ("organization", "person"): "employs",
+    ("person", "person"): "associated_with",
+    ("organization", "organization"): "cooperates_with",
+    ("person", "location"): "operates_in",
+    ("organization", "location"): "operates_in",
+    ("person", "group"): "member_of",
+    ("organization", "group"): "affiliated_with",
+}
+
+
+def build_entity_relationships(days: int = 14, min_cooccurrence: int = 3) -> int:
+    """
+    Build entity relationships from article co-occurrence.
+    Two entities mentioned in the same article = potential relationship.
+    Strength scales with co-occurrence frequency.
+    """
+    from backend.models.entities import Entity, EntityRelationship
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    created = 0
+
+    try:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.processed.is_(True),
+                NewsArticle.entities_extracted.isnot(None),
+                NewsArticle.published_at >= cutoff,
+            )
+            .all()
+        )
+
+        logger.info("Building entity relationships from %d articles", len(articles))
+
+        entity_cache: dict[str, Entity | None] = {}
+
+        def _resolve(name: str, etype: str) -> Entity | None:
+            key = (name.lower(), etype)
+            if key not in entity_cache:
+                entity_cache[key] = (
+                    db.query(Entity)
+                    .filter(
+                        Entity.name.ilike(name),
+                        Entity.entity_type == etype,
+                        Entity.active.is_(True),
+                    )
+                    .first()
+                )
+            return entity_cache[key]
+
+        pair_counts: dict[tuple[int, int], list[dict]] = defaultdict(list)
+
+        for article in articles:
+            ents_raw = article.entities_extracted
+            if not isinstance(ents_raw, list):
+                continue
+
+            resolved: list[tuple[Entity, str]] = []
+            seen_ids: set[int] = set()
+            for er in ents_raw:
+                text = (er.get("text") or "").strip()
+                label = er.get("label", "")
+                etype = _SPACY_TYPE_MAP.get(label)
+                if not etype or len(text) < 3:
+                    continue
+                ent = _resolve(text, etype)
+                if ent and ent.id not in seen_ids:
+                    resolved.append((ent, etype))
+                    seen_ids.add(ent.id)
+
+            for i in range(len(resolved)):
+                for j in range(i + 1, len(resolved)):
+                    e1, t1 = resolved[i]
+                    e2, t2 = resolved[j]
+                    if e1.id == e2.id:
+                        continue
+                    a_id, b_id = (min(e1.id, e2.id), max(e1.id, e2.id))
+                    pair_counts[(a_id, b_id)].append({
+                        "url": article.source_url,
+                        "title": (article.title or "")[:100],
+                        "date": article.published_at.isoformat() if article.published_at else None,
+                    })
+
+        now = datetime.now(timezone.utc)
+        entity_map: dict[int, Entity] = {}
+
+        for (a_id, b_id), evidence_list in pair_counts.items():
+            count = len(evidence_list)
+            if count < min_cooccurrence:
+                continue
+
+            if a_id not in entity_map:
+                entity_map[a_id] = db.query(Entity).get(a_id)
+            if b_id not in entity_map:
+                entity_map[b_id] = db.query(Entity).get(b_id)
+
+            ent_a, ent_b = entity_map[a_id], entity_map[b_id]
+            if not ent_a or not ent_b:
+                continue
+
+            rel_type = _REL_TYPE_MAP.get(
+                (ent_a.entity_type, ent_b.entity_type),
+                "associated_with"
+            )
+
+            strength = min(1.0, count / 20.0)
+            confidence = min(1.0, count / 10.0)
+
+            existing = (
+                db.query(EntityRelationship)
+                .filter(
+                    EntityRelationship.source_entity_id == a_id,
+                    EntityRelationship.target_entity_id == b_id,
+                    EntityRelationship.relationship_type == rel_type,
+                )
+                .first()
+            )
+
+            if existing:
+                existing.strength = max(existing.strength or 0, strength)
+                existing.confidence = max(existing.confidence or 0, confidence)
+                existing.last_seen = now
+                existing.evidence = evidence_list[:10]
+            else:
+                rel = EntityRelationship(
+                    source_entity_id=a_id,
+                    target_entity_id=b_id,
+                    relationship_type=rel_type,
+                    strength=round(strength, 3),
+                    confidence=round(confidence, 3),
+                    evidence=evidence_list[:10],
+                    first_seen=now,
+                    last_seen=now,
+                    active=True,
+                )
+                db.add(rel)
+                created += 1
+
+        db.commit()
+        logger.info("Entity relationships built: %d new", created)
+
+    except Exception:
+        logger.exception("Entity relationship building failed")
+        db.rollback()
+    finally:
+        db.close()
+
+    return created
+
+
+# ===================================================================
+# 13. Anomaly Detection — articles/events deviating from country norms
+# ===================================================================
+
+
+def detect_anomalies(days: int = 14) -> list[dict[str, Any]]:
+    """
+    Find articles whose sentiment, severity, or event type profile
+    deviates significantly from that country's baseline over the lookback
+    period. Uses z-score for continuous features and inverse frequency
+    for categorical rarity.
+    """
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    anomalies: list[dict[str, Any]] = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(days=days)
+
+        articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= start,
+                NewsArticle.processed == True,
+                NewsArticle.primary_country.isnot(None),
+            )
+            .all()
+        )
+
+        country_sents: dict[str, list[float]] = defaultdict(list)
+        country_sevs: dict[str, list[float]] = defaultdict(list)
+        country_types: dict[str, Counter] = defaultdict(Counter)
+
+        for art in articles:
+            cc = art.primary_country
+            if art.sentiment_score is not None:
+                country_sents[cc].append(float(art.sentiment_score))
+            if art.severity is not None:
+                country_sevs[cc].append(float(art.severity))
+            if art.event_type:
+                country_types[cc][art.event_type] += 1
+
+        for art in articles:
+            cc = art.primary_country
+            anomaly_score = 0.0
+            reasons = []
+
+            sents = country_sents.get(cc, [])
+            if art.sentiment_score is not None and len(sents) >= 5:
+                mu = float(np.mean(sents))
+                sd = float(np.std(sents))
+                if sd > 0.01:
+                    z = abs(art.sentiment_score - mu) / sd
+                    if z > 2.0:
+                        anomaly_score += min(1.0, z / 4.0)
+                        direction = "negative" if art.sentiment_score < mu else "positive"
+                        reasons.append(f"sentiment {z:.1f}σ more {direction} than {cc} norm")
+
+            sevs = country_sevs.get(cc, [])
+            if art.severity is not None and len(sevs) >= 5:
+                mu = float(np.mean(sevs))
+                sd = float(np.std(sevs))
+                if sd > 0.01:
+                    z = (art.severity - mu) / sd
+                    if z > 2.0:
+                        anomaly_score += min(1.0, z / 4.0)
+                        reasons.append(f"severity {z:.1f}σ above {cc} avg")
+
+            type_counts = country_types.get(cc, Counter())
+            if art.event_type and type_counts:
+                total = sum(type_counts.values())
+                freq = type_counts.get(art.event_type, 0) / total
+                if freq < 0.05 and total >= 10:
+                    rarity = 1.0 - freq * 10
+                    anomaly_score += rarity * 0.5
+                    reasons.append(f"rare event type '{art.event_type}' ({freq*100:.1f}% of {cc} coverage)")
+
+            if anomaly_score >= 0.5 and reasons:
+                anomalies.append({
+                    "article_id": art.id,
+                    "title": art.title,
+                    "country": cc,
+                    "anomaly_score": round(min(1.0, anomaly_score), 3),
+                    "reasons": reasons,
+                    "sentiment": round(art.sentiment_score, 3) if art.sentiment_score is not None else None,
+                    "severity": round(art.severity, 3) if art.severity is not None else None,
+                    "event_type": art.event_type,
+                    "published_at": art.published_at.isoformat() if art.published_at else None,
+                })
+
+        anomalies.sort(key=lambda a: a["anomaly_score"], reverse=True)
+        anomalies = anomalies[:100]
+
+    except Exception:
+        logger.exception("Anomaly detection failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Anomaly detection: %d anomalies found", len(anomalies))
+    return anomalies
+
+
+# ===================================================================
+# 14. Sentiment Momentum — acceleration of sentiment shifts
+# ===================================================================
+
+
+def analyze_sentiment_momentum(days: int = 14) -> list[dict[str, Any]]:
+    """
+    Track sentiment velocity and acceleration per country.
+    Not just 'is sentiment negative' but 'is it getting worse faster'.
+    Splits the period into 3 windows and computes the derivative.
+    """
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    results: list[dict[str, Any]] = []
+
+    try:
+        now = datetime.now(timezone.utc)
+        w1_start = now - timedelta(days=days)
+        w2_start = now - timedelta(days=days * 2 // 3)
+        w3_start = now - timedelta(days=days // 3)
+
+        articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= w1_start,
+                NewsArticle.processed == True,
+                NewsArticle.primary_country.isnot(None),
+                NewsArticle.sentiment_score.isnot(None),
+            )
+            .all()
+        )
+
+        windows: dict[str, list[list[float]]] = defaultdict(lambda: [[], [], []])
+        for art in articles:
+            cc = art.primary_country
+            sent = float(art.sentiment_score)
+            if art.published_at >= w3_start:
+                windows[cc][2].append(sent)
+            elif art.published_at >= w2_start:
+                windows[cc][1].append(sent)
+            else:
+                windows[cc][0].append(sent)
+
+        for cc, (w1, w2, w3) in windows.items():
+            if len(w1) < 3 or len(w2) < 3 or len(w3) < 3:
+                continue
+
+            avg1 = float(np.mean(w1))
+            avg2 = float(np.mean(w2))
+            avg3 = float(np.mean(w3))
+
+            velocity_early = avg2 - avg1
+            velocity_late = avg3 - avg2
+            acceleration = velocity_late - velocity_early
+            current_velocity = velocity_late
+
+            vol1 = float(np.std(w1))
+            vol3 = float(np.std(w3))
+            volatility_change = vol3 - vol1
+
+            momentum_score = abs(acceleration) + abs(current_velocity) * 0.5
+            if momentum_score < 0.05:
+                continue
+
+            if acceleration < -0.05:
+                trend = "deteriorating"
+            elif acceleration > 0.05:
+                trend = "improving"
+            elif current_velocity < -0.05:
+                trend = "declining"
+            elif current_velocity > 0.05:
+                trend = "rising"
+            else:
+                trend = "stable"
+
+            results.append({
+                "country": cc,
+                "current_sentiment": round(avg3, 3),
+                "velocity": round(current_velocity, 3),
+                "acceleration": round(acceleration, 3),
+                "momentum_score": round(min(1.0, momentum_score), 3),
+                "trend": trend,
+                "volatility_change": round(volatility_change, 3),
+                "article_counts": [len(w1), len(w2), len(w3)],
+                "window_avgs": [round(avg1, 3), round(avg2, 3), round(avg3, 3)],
+            })
+
+        results.sort(key=lambda r: r["momentum_score"], reverse=True)
+
+    except Exception:
+        logger.exception("Sentiment momentum analysis failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Sentiment momentum: %d countries analyzed", len(results))
+    return results
+
+
+# ===================================================================
+# 15. Cross-Domain Semantic Similarity — find thematically linked events
+# ===================================================================
+
+
+def find_cross_domain_patterns(days: int = 7, min_similarity: float = 0.75) -> list[dict[str, Any]]:
+    """
+    Use article embeddings to find semantically similar articles across
+    different countries or domains. Reveals coordinated narratives or
+    parallel developments that keyword matching would miss.
+    """
+    from backend.models.news import NewsArticle
+
+    db: Session = SessionLocal()
+    patterns: list[dict[str, Any]] = []
+
+    try:
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+
+        articles = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.published_at >= start,
+                NewsArticle.processed == True,
+                NewsArticle.embedding_vector.isnot(None),
+                NewsArticle.primary_country.isnot(None),
+            )
+            .order_by(NewsArticle.severity.desc().nullslast())
+            .limit(500)
+            .all()
+        )
+
+        if len(articles) < 10:
+            return patterns
+
+        embeddings = np.array(
+            [a.embedding_vector for a in articles], dtype=np.float32
+        )
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        norms[norms == 0.0] = 1.0
+        normed = embeddings / norms
+
+        sim_matrix = normed @ normed.T
+
+        seen_pairs = set()
+        cross_country_links: dict[tuple[str, str], list[dict]] = defaultdict(list)
+
+        for i in range(len(articles)):
+            for j in range(i + 1, len(articles)):
+                if articles[i].primary_country == articles[j].primary_country:
+                    continue
+                sim = float(sim_matrix[i, j])
+                if sim < min_similarity:
+                    continue
+
+                pair_key = tuple(sorted([articles[i].primary_country, articles[j].primary_country]))
+                if len(cross_country_links[pair_key]) >= 5:
+                    continue
+
+                cross_country_links[pair_key].append({
+                    "similarity": round(sim, 3),
+                    "article_a": {"id": articles[i].id, "title": articles[i].title,
+                                  "country": articles[i].primary_country,
+                                  "event_type": articles[i].event_type},
+                    "article_b": {"id": articles[j].id, "title": articles[j].title,
+                                  "country": articles[j].primary_country,
+                                  "event_type": articles[j].event_type},
+                })
+
+        for (cc_a, cc_b), links in sorted(
+            cross_country_links.items(),
+            key=lambda x: max(l["similarity"] for l in x[1]),
+            reverse=True,
+        ):
+            avg_sim = float(np.mean([l["similarity"] for l in links]))
+            categories = set()
+            for l in links:
+                if l["article_a"]["event_type"]:
+                    categories.add(l["article_a"]["event_type"])
+                if l["article_b"]["event_type"]:
+                    categories.add(l["article_b"]["event_type"])
+
+            patterns.append({
+                "countries": [cc_a, cc_b],
+                "link_count": len(links),
+                "avg_similarity": round(avg_sim, 3),
+                "max_similarity": round(max(l["similarity"] for l in links), 3),
+                "categories": sorted(categories),
+                "examples": links[:3],
+            })
+
+        patterns = patterns[:50]
+
+    except Exception:
+        logger.exception("Cross-domain pattern detection failed")
+        raise
+    finally:
+        db.close()
+
+    logger.info("Cross-domain patterns: %d country pairs linked", len(patterns))
+    return patterns
+
+
+# ===================================================================
+# 16. Orchestrator
+# ===================================================================
+
+
+async def run_ml_analysis() -> dict[str, Any]:
+    """
+    Top-level orchestrator — called by the scheduler to run the full
+    ML analysis pipeline.  Each stage is wrapped in try/except so a
+    single failure does not block downstream stages.
+    All CPU-heavy work runs in a thread so the event loop stays responsive.
+    """
+    import asyncio
+    logger.info("Starting ML analysis pipeline")
+    results: dict[str, Any] = {}
+
+    # Stage 1: embeddings
+    try:
+        results["embeddings"] = await asyncio.to_thread(generate_entity_embeddings)
+        logger.info("Embeddings: %s", results["embeddings"])
+    except Exception:
+        logger.exception("Embedding generation failed")
+        results["embeddings"] = {"error": "failed"}
+
+    # Stage 2: link discovery
+    try:
+        results["links"] = await asyncio.to_thread(discover_entity_links)
+        logger.info("Link discovery: %s", results["links"])
+    except Exception:
+        logger.exception("Link discovery failed")
+        results["links"] = {"error": "failed"}
+
+    # Stage 3: trend detection
+    try:
+        results["trends"] = await asyncio.to_thread(detect_entity_trends)
+        logger.info(
+            "Trends: %d trending, %d new",
+            len(results["trends"].get("trending", [])),
+            len(results["trends"].get("new_entities", [])),
+        )
+    except Exception:
+        logger.exception("Trend detection failed")
+        results["trends"] = {"error": "failed"}
+
+    # Stage 4: graph analysis
+    try:
+        results["graph"] = await asyncio.to_thread(analyze_knowledge_graph)
+        logger.info(
+            "Graph: %d nodes, %d edges",
+            results["graph"].get("node_count", 0),
+            results["graph"].get("edge_count", 0),
+        )
+    except Exception:
+        logger.exception("Graph analysis failed")
+        results["graph"] = {"error": "failed"}
+
+    # Stage 5: trending topics
+    try:
+        results["trending_topics"] = await asyncio.to_thread(extract_trending_topics)
+        logger.info("Trending topics: %d", len(results["trending_topics"]))
+    except Exception:
+        logger.exception("Trending topics failed")
+        results["trending_topics"] = {"error": "failed"}
+
+    # Stage 6: policy impact
+    try:
+        results["policy_impact"] = await asyncio.to_thread(analyze_policy_impact)
+        logger.info("Policy impacts: %d", len(results["policy_impact"]))
+    except Exception:
+        logger.exception("Policy impact analysis failed")
+        results["policy_impact"] = {"error": "failed"}
+
+    # Stage 7: cyber business impact
+    try:
+        results["cyber_impact"] = await asyncio.to_thread(analyze_cyber_business_impact)
+        logger.info("Cyber impacts: %d", len(results["cyber_impact"]))
+    except Exception:
+        logger.exception("Cyber business impact failed")
+        results["cyber_impact"] = {"error": "failed"}
+
+    # Stage 8: entity resolution
+    try:
+        results["entity_resolution"] = await asyncio.to_thread(resolve_entities)
+        logger.info("Entity resolution: %s", results["entity_resolution"])
+    except Exception:
+        logger.exception("Entity resolution failed")
+        results["entity_resolution"] = {"error": "failed"}
+
+    # Stage 9: escalation forecasting
+    try:
+        results["escalation"] = await asyncio.to_thread(forecast_escalation)
+        logger.info("Escalation forecast: %d countries assessed", len(results["escalation"]))
+    except Exception:
+        logger.exception("Escalation forecasting failed")
+        results["escalation"] = {"error": "failed"}
+
+    # Stage 10: narrative tracking
+    try:
+        results["narratives"] = await asyncio.to_thread(track_narratives)
+        logger.info("Narrative tracking: %d narratives tracked", len(results["narratives"]))
+    except Exception:
+        logger.exception("Narrative tracking failed")
+        results["narratives"] = {"error": "failed"}
+
+    # Stage 11: anomaly detection
+    try:
+        results["anomalies"] = await asyncio.to_thread(detect_anomalies)
+        logger.info("Anomaly detection: %d anomalies", len(results["anomalies"]))
+    except Exception:
+        logger.exception("Anomaly detection failed")
+        results["anomalies"] = {"error": "failed"}
+
+    # Stage 12: sentiment momentum
+    try:
+        results["sentiment_momentum"] = await asyncio.to_thread(analyze_sentiment_momentum)
+        logger.info("Sentiment momentum: %d countries", len(results["sentiment_momentum"]))
+    except Exception:
+        logger.exception("Sentiment momentum failed")
+        results["sentiment_momentum"] = {"error": "failed"}
+
+    # Stage 13: cross-domain semantic patterns
+    try:
+        results["cross_domain_patterns"] = await asyncio.to_thread(find_cross_domain_patterns)
+        logger.info("Cross-domain patterns: %d", len(results["cross_domain_patterns"]))
+    except Exception:
+        logger.exception("Cross-domain pattern detection failed")
+        results["cross_domain_patterns"] = {"error": "failed"}
+
+    # Stage 14: entity relationship extraction
+    try:
+        rel_count = await asyncio.to_thread(build_entity_relationships)
+        results["entity_relationships"] = {"created": rel_count}
+        logger.info("Entity relationships: %d created", rel_count)
+    except Exception:
+        logger.exception("Entity relationship building failed")
+        results["entity_relationships"] = {"error": "failed"}
+
+    # Stage 15: CISA KEV cross-reference
+    try:
+        from backend.ingestion.cisa_kev import ingest_cisa_kev
+        kev_count = await asyncio.to_thread(ingest_cisa_kev)
+        results["cisa_kev"] = {"matched": kev_count}
+        logger.info("CISA KEV: %d CVEs flagged as known-exploited", kev_count)
+    except Exception:
+        logger.exception("CISA KEV ingestion failed")
+        results["cisa_kev"] = {"error": "failed"}
+
+    # Stage 16: Bilateral tension index
+    try:
+        from backend.analysis.bilateral_tension import build_bilateral_tension_index
+        tensions = await asyncio.to_thread(build_bilateral_tension_index)
+        results["bilateral_tensions"] = {"pairs": len(tensions)}
+        logger.info("Bilateral tension index: %d pairs scored", len(tensions))
+    except Exception:
+        logger.exception("Bilateral tension index failed")
+        results["bilateral_tensions"] = {"error": "failed"}
+
+    logger.info("ML analysis pipeline complete")
+    return results

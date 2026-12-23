@@ -1,0 +1,118 @@
+import asyncio
+import logging
+import math
+import sys
+
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+import json
+
+from sqlalchemy import text
+from backend.database import init_db
+from backend.api.routes import router
+from backend.ingestion.scheduler import create_scheduler, run_initial_ingestion
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger("vantage")
+
+
+async def _background_ingestion():
+    try:
+        await run_initial_ingestion()
+        logger.info("Initial ingestion complete")
+    except Exception as e:
+        logger.error(f"Initial ingestion failed: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("VANTAGE starting up")
+
+    init_db()
+    logger.info("Database initialised")
+
+    # Start autonomous scheduler
+    scheduler = create_scheduler()
+    scheduler.start()
+    logger.info("Autonomous scheduler started")
+
+    # Run initial data load in background so the API is immediately available
+    ingestion_task = asyncio.create_task(_background_ingestion())
+
+    yield
+
+    ingestion_task.cancel()
+    scheduler.shutdown(wait=False)
+    logger.info("VANTAGE shutting down")
+
+
+class _NaNSafeEncoder(json.JSONEncoder):
+    def default(self, o):
+        return super().default(o)
+
+    def iterencode(self, o, _one_shot=False):
+        return super().iterencode(_sanitize(o), _one_shot)
+
+
+def _sanitize(obj):
+    if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
+        return None
+    if isinstance(obj, str) and obj.lower() == 'nan':
+        return None
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize(v) for v in obj]
+    return obj
+
+
+class NaNSafeResponse(JSONResponse):
+    def render(self, content) -> bytes:
+        return json.dumps(
+            content, ensure_ascii=False, allow_nan=False, default=str,
+            cls=_NaNSafeEncoder,
+        ).encode("utf-8")
+
+
+app = FastAPI(
+    title="VANTAGE",
+    description="Autonomous Geopolitical & Cyber Intelligence Platform",
+    version="0.1.0",
+    lifespan=lifespan,
+    default_response_class=NaNSafeResponse,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(router)
+
+
+@app.get("/health")
+def health():
+    from backend.database import SessionLocal
+    try:
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db.close()
+        db_ok = True
+    except Exception:
+        db_ok = False
+    gpu = False
+    try:
+        import torch
+        gpu = torch.cuda.is_available()
+    except Exception:
+        pass
+    return {"status": "operational" if db_ok else "degraded", "platform": "VANTAGE", "database": db_ok, "gpu": gpu}

@@ -1,0 +1,8 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.cpu
+    deploy: {}
+    environment:
+      VANTAGE_DATABASE_URL: postgresql://vantage:vantage@db:5432/vantage

@@ -1,0 +1,16 @@
+{
+  "name": "VANTAGE",
+  "short_name": "Vantage",
+  "description": "Autonomous Geopolitical & Cyber Intelligence Platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1a365d",
+  "theme_color": "#1a365d",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
