@@ -174,7 +174,7 @@ def _resolve_wikidata_label(entity_id: str) -> str | None:
 def enrich_entities_batch(
     batch_size: int = 50,
     entity_type: str = "person",
-    delay: float = 0.5,
+    delay: float = 1.0,
 ) -> int:
     """
     Enrich a batch of entities via Wikidata.

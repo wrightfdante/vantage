@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.database import SessionLocal
 from backend.models.conflict import ConflictEvent, ConflictZone
 from backend.models.countries import Country
+from config import settings
 
 logger = logging.getLogger("vantage.conflict")
 
@@ -240,9 +241,17 @@ async def _fetch_ucdp(start_str: str, end_str: str) -> int:
         f"?pagesize=1000&StartDate={start_str}&EndDate={end_str}"
     )
 
+    headers = {}
+    ucdp_token = getattr(settings, "ucdp_api_token", None) or ""
+    if ucdp_token:
+        headers["x-ucdp-access-token"] = ucdp_token
+
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
         try:
-            resp = await client.get(url)
+            resp = await client.get(url, headers=headers)
+            if resp.status_code == 401:
+                logger.warning("UCDP API now requires an access token (set VANTAGE_UCDP_API_TOKEN)")
+                return 0
             resp.raise_for_status()
             payload = resp.json()
         except httpx.HTTPError as e:

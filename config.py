@@ -23,9 +23,10 @@ class Settings(BaseSettings):
     # World Bank
     worldbank_base_url: str = "https://api.worldbank.org/v2"
 
-    # Conflict / ACLED
+    # Conflict / ACLED / UCDP
     acled_api_key: Optional[str] = None
     acled_email: Optional[str] = None
+    ucdp_api_token: Optional[str] = None
 
     # Scheduling intervals (seconds)
     gdelt_interval: int = 900          # 15 min

@@ -81,6 +81,14 @@ FEEDS = [
     {"url": "https://rsshub.app/apnews/topics/world-news", "name": "AP World", "category": "general"},
     {"url": "https://www.cbc.ca/webfeed/rss/rss-world", "name": "CBC World", "category": "general"},
     {"url": "https://www.euronews.com/rss?level=theme&name=news", "name": "Euronews", "category": "general"},
+    {"url": "https://rss.cnn.com/rss/edition_world.rss", "name": "CNN World", "category": "general"},
+    {"url": "https://rss.cnn.com/rss/edition_meast.rss", "name": "CNN Middle East", "category": "general"},
+    {"url": "https://rss.cnn.com/rss/edition_asia.rss", "name": "CNN Asia", "category": "general"},
+    {"url": "https://www.rt.com/rss/news/", "name": "RT News", "category": "general"},
+    {"url": "https://www.globaltimes.cn/rss/outbrain.xml", "name": "Global Times", "category": "general"},
+    {"url": "https://www.aa.com.tr/en/rss/default?cat=world", "name": "Anadolu Agency", "category": "general"},
+    {"url": "https://www.middleeasteye.net/rss", "name": "Middle East Eye", "category": "general"},
+    {"url": "https://www.haaretz.com/cmlink/1.4475750", "name": "Haaretz", "category": "general"},
     # === Defense / conflict focused ===
     {"url": "https://www.defensenews.com/arc/outboundfeeds/rss/", "name": "Defense News", "category": "conflict"},
     {"url": "https://www.thedefensepost.com/feed/", "name": "Defense Post", "category": "conflict"},
@@ -130,6 +138,14 @@ FEEDS = [
     {"url": "https://english.alaraby.co.uk/rss", "name": "New Arab", "category": "general"},
     {"url": "https://www.voanews.com/api/z-oqteivm_q", "name": "VOA News", "category": "general"},
     {"url": "https://www.rfi.fr/en/rss", "name": "RFI English", "category": "general"},
+    {"url": "https://thediplomat.com/feed/", "name": "The Diplomat", "category": "general"},
+    {"url": "https://www.dawn.com/feed", "name": "Dawn", "category": "general"},
+    {"url": "https://www.thehindu.com/news/international/feeder/default.rss", "name": "The Hindu", "category": "general"},
+    {"url": "https://www.nation.africa/rss", "name": "Nation Africa", "category": "general"},
+    {"url": "https://en.mercopress.com/rss", "name": "MercoPress", "category": "general"},
+    {"url": "https://www.koreaherald.com/rss", "name": "Korea Herald", "category": "general"},
+    {"url": "https://www.straitstimes.com/news/world/rss.xml", "name": "Straits Times", "category": "general"},
+    {"url": "https://globalnews.ca/feed/", "name": "Global News", "category": "general"},
     # === Policy / think tanks ===
     {"url": "https://www.brookings.edu/feed/", "name": "Brookings", "category": "policy"},
     {"url": "https://carnegieendowment.org/rss/solr/?lang=en", "name": "Carnegie", "category": "policy"},
@@ -160,6 +176,10 @@ GOOGLE_NEWS_QUERIES = [
     "arms deal weapons", "intelligence espionage spy",
     "border dispute territory", "ceasefire peace talks",
     "humanitarian aid crisis", "food security famine",
+    "Latin America politics", "Africa coup military", "Gulf states diplomacy",
+    "Central Asia geopolitics", "Pacific islands security", "Balkans tensions",
+    "Venezuela Colombia crisis", "Ethiopia conflict", "Congo DRC war",
+    "Bangladesh political", "Turkey foreign policy", "Egypt political",
 ]
 
 # ---------------------------------------------------------------------------

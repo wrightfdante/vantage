@@ -40,14 +40,10 @@ def _get_embedding_model():
     """Lazy-load the sentence-transformer model (GPU if available)."""
     global _embedding_model
     if _embedding_model is None:
-        import torch
         from sentence_transformers import SentenceTransformer
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        logger.info("Loading embedding model: %s on %s", settings.embedding_model, device)
-        _embedding_model = SentenceTransformer(
-            settings.embedding_model, device=device
-        )
+        logger.info("Loading embedding model: %s", settings.embedding_model)
+        _embedding_model = SentenceTransformer(settings.embedding_model)
     return _embedding_model
 
 

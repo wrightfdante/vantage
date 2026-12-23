@@ -99,9 +99,29 @@ async def fetch_latest_events() -> pd.DataFrame | None:
         try:
             resp = await client.get(export_url)
             resp.raise_for_status()
-        except httpx.HTTPError as e:
-            logger.error(f"Failed to download GDELT export: {e}")
-            return None
+        except httpx.HTTPError:
+            # lastupdate.txt sometimes references a file not yet propagated.
+            # Fall back to the previous few 15-minute windows.
+            resp = None
+            now = datetime.now(timezone.utc)
+            for offset_min in (15, 30, 45, 60):
+                ts = (now - timedelta(minutes=offset_min)).strftime("%Y%m%d%H%M00")
+                # Round down to nearest 15-min boundary
+                minute = int(ts[10:12])
+                minute = (minute // 15) * 15
+                ts = ts[:10] + f"{minute:02d}" + ts[12:]
+                fallback_url = f"http://data.gdeltproject.org/gdeltv2/{ts}.export.CSV.zip"
+                try:
+                    resp = await client.get(fallback_url)
+                    resp.raise_for_status()
+                    logger.info(f"GDELT fallback succeeded with {ts}")
+                    break
+                except httpx.HTTPError:
+                    resp = None
+                    continue
+            if resp is None:
+                logger.error("Failed to download GDELT export (tried fallbacks)")
+                return None
 
         try:
             with ZipFile(BytesIO(resp.content)) as zf:
