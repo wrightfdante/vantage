@@ -483,9 +483,13 @@ async def run_news_ingestion():
     logger.info("News ingestion cycle complete")
 
 
-async def run_news_nlp():
-    """Run NLP processing, clustering, and embeddings on all unprocessed articles."""
-    processed = await asyncio.to_thread(process_unprocessed_articles)
+async def run_news_nlp(max_articles: int = 1000):
+    """Run NLP processing, clustering, and embeddings on unprocessed articles.
+
+    Caps processing per run so the event loop stays responsive.
+    The scheduled job catches up with remaining articles over time.
+    """
+    processed = await asyncio.to_thread(process_unprocessed_articles, 100, max_articles)
     logger.info(f"NLP processing complete: {processed} articles enriched")
     await asyncio.to_thread(cluster_articles)
     await asyncio.to_thread(generate_article_embeddings)
@@ -722,7 +726,7 @@ def _strip_html(text: str) -> str:
 # NLP processing
 # ---------------------------------------------------------------------------
 
-def process_unprocessed_articles(batch_size: int = 100) -> int:
+def process_unprocessed_articles(batch_size: int = 100, max_total: int = 0) -> int:
     """Run NER, classification, sentiment on unprocessed articles."""
     import time
     db: Session = SessionLocal()
@@ -731,6 +735,10 @@ def process_unprocessed_articles(batch_size: int = 100) -> int:
 
     try:
         while True:
+            if max_total > 0 and total_processed >= max_total:
+                logger.info(f"NLP cap reached ({max_total}), deferring rest to next cycle")
+                break
+
             articles = (
                 db.query(NewsArticle)
                 .filter(NewsArticle.processed == False)  # noqa: E712
@@ -750,7 +758,7 @@ def process_unprocessed_articles(batch_size: int = 100) -> int:
             db.commit()
             total_processed += len(articles)
             logger.info(f"NLP batch processed: {total_processed} articles so far")
-            time.sleep(0.5)
+            time.sleep(0.2)
 
     except Exception as e:
         logger.error(f"Batch processing error: {e}")

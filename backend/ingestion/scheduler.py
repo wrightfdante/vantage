@@ -456,11 +456,11 @@ async def _run_policy_extraction():
 
 
 async def run_initial_ingestion():
-    """Run all ingestion jobs once at startup.
+    """Bootstrap the platform on first start.
 
-    Phase 1 seeds reference data, phase 2 runs all independent data sources
-    concurrently, phase 3 runs analysis that depends on ingested data,
-    phase 4 runs slow deep scans in the background.
+    Only seeds reference data and fetches raw data from all sources.
+    NLP processing and analysis are handled by the scheduler, which
+    fires all jobs immediately after this completes.
     """
     logger.info("Running initial data ingestion...")
 
@@ -476,7 +476,7 @@ async def run_initial_ingestion():
     seed_political_data()
     logger.info("Phase 1 complete: reference data seeded")
 
-    # Phase 2: Ingest all data sources concurrently
+    # Phase 2: Fetch all raw data concurrently
     from backend.ingestion.market_data import run_market_ingestion
     await asyncio.gather(
         _run_gdelt(),
@@ -495,29 +495,13 @@ async def run_initial_ingestion():
     )
     logger.info("Phase 2 complete: all data sources ingested")
 
-    # Phase 3: Analysis + NLP concurrently (NLP is slow, don't let it block analysis)
-    from backend.ingestion.news_pipeline import run_news_nlp
+    # Phase 3: Quick analysis pass (NLP is deferred to the scheduler)
     await asyncio.gather(
-        run_news_nlp(),
-        _run_entity_extraction(),
         _run_anomaly(),
         _run_correlation(),
         _run_profiles(),
-        _run_ml_analysis(),
-        _run_policy_extraction(),
         _run_geopolitical_intel(),
         return_exceptions=True,
     )
-    await _run_continuous_discovery()
-    logger.info("Phase 3 complete: analysis pipelines finished")
-
-    # Phase 4: Slow deep scans (NVD CVE full scan, trade data, entity enrichment)
-    from backend.ingestion.trade_data import run_trade_ingestion
-    await asyncio.gather(
-        _run_cyber_intel(),
-        run_trade_ingestion(),
-        _run_entity_enrichment(),
-        return_exceptions=True,
-    )
-
-    logger.info("Initial ingestion complete — all phases done")
+    logger.info("Phase 3 complete: initial analysis done")
+    logger.info("Initial ingestion complete — scheduler handles NLP, deep scans, and ongoing updates")

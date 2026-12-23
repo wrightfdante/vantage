@@ -25,7 +25,27 @@ logger = logging.getLogger("vantage")
 async def _background_ingestion():
     try:
         await run_initial_ingestion()
-        logger.info("Initial ingestion complete")
+        logger.info("Initial ingestion complete — triggering first analysis cycle")
+        from backend.ingestion.scheduler import (
+            _run_news_nlp, _run_entity_extraction, _run_ml_analysis,
+            _run_policy_extraction, _run_continuous_discovery,
+            _run_cyber_intel, _run_entity_enrichment,
+        )
+        await asyncio.gather(
+            _run_news_nlp(),
+            _run_entity_extraction(),
+            _run_ml_analysis(),
+            _run_policy_extraction(),
+            return_exceptions=True,
+        )
+        await _run_continuous_discovery()
+        logger.info("First analysis cycle complete")
+        await asyncio.gather(
+            _run_cyber_intel(),
+            _run_entity_enrichment(),
+            return_exceptions=True,
+        )
+        logger.info("Deep scans complete — platform fully populated")
     except Exception as e:
         logger.error(f"Initial ingestion failed: {e}")
 
