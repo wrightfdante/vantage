@@ -3,6 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid } from 'recharts'
 import { timeAgo, fmtDate } from '../utils'
 
+const fillDates = (data, days) => {
+  const end = new Date()
+  const start = new Date(end)
+  start.setDate(start.getDate() - days + 1)
+  const byDate = {}
+  data.forEach(d => { byDate[d.date] = d })
+  const result = []
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const key = d.toISOString().slice(0, 10)
+    result.push(byDate[key] || { date: key })
+  }
+  return result
+}
+
 const sevColors = {
   critical: { bg: '#fff5f5', fg: '#c53030', bar: '#e53e3e' },
   high:     { bg: '#fffff0', fg: '#975a16', bar: '#dd6b20' },
@@ -233,6 +247,7 @@ export default function CyberPage() {
 
           {/* Threat Activity (30d) */}
           {cyberTimeline.length > 0 && (() => {
+            const filled = fillDates(cyberTimeline, 30)
             const types = [...new Set(cyberTimeline.flatMap(d => Object.keys(d).filter(k => k !== 'date' && k !== 'total')))]
             const typeColors = { vulnerability: '#c53030', ransomware: '#dd6b20', c2: '#2c5282', malware: '#6b46c1', botnet: '#975a16', other: '#a0aec0' }
             return (
@@ -251,13 +266,13 @@ export default function CyberPage() {
               </div>
               <div style={{ height: '150px' }}>
                 <ResponsiveContainer>
-                  <BarChart data={cyberTimeline} barCategoryGap="15%">
+                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} />
+                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 8)} />
                     <YAxis tick={{ fontSize: 8 }} width={28} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
                     {types.map(t => (
-                      <Bar key={t} dataKey={t} stackId="a" fill={typeColors[t] || '#a0aec0'} name={t} radius={types.indexOf(t) === types.length - 1 ? [2, 2, 0, 0] : [0, 0, 0, 0]} />
+                      <Bar key={t} dataKey={t} stackId="a" fill={typeColors[t] || '#a0aec0'} name={t} />
                     ))}
                   </BarChart>
                 </ResponsiveContainer>
@@ -696,6 +711,7 @@ export default function CyberPage() {
             const groups = ransomware.daily_groups || []
             const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
             const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
+            const filled = fillDates(ransomware.daily, 90)
             return (
             <div style={{ ...s.sideCard, marginBottom: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -711,14 +727,13 @@ export default function CyberPage() {
               </div>
               <div style={{ height: '180px' }}>
                 <ResponsiveContainer>
-                  <BarChart data={ransomware.daily} barCategoryGap="10%">
+                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} />
+                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 12)} />
                     <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
                     {allKeys.map((g, i) => (
-                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g}
-                        radius={i === allKeys.length - 1 ? [2, 2, 0, 0] : [0, 0, 0, 0]} />
+                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g} />
                     ))}
                   </BarChart>
                 </ResponsiveContainer>
