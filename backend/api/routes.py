@@ -2660,68 +2660,95 @@ def get_pressure_analysis(
     country: str = Query(default=""),
     db: Session = Depends(get_db),
 ):
-    """Aggregate pressure tags across articles, optionally filtered by country."""
+    """Aggregate pressure tags across articles using SQL."""
     from datetime import datetime, timedelta, timezone
+    from sqlalchemy import text
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
-    q = db.query(NewsArticle).filter(
-        NewsArticle.published_at >= cutoff,
-        NewsArticle.pressure_tags.isnot(None),
-    )
+    country_filter = ""
+    params = {"cutoff": cutoff}
     if country:
         codes = [c.strip().upper() for c in country.split(",") if c.strip()]
-        q = q.filter(NewsArticle.primary_country.in_(codes))
+        if codes:
+            country_filter = "AND primary_country = ANY(:codes)"
+            params["codes"] = codes
 
-    articles = q.all()
+    agg_sql = text(f"""
+        SELECT
+            pt->>'tag' AS tag,
+            COUNT(*) AS cnt,
+            AVG(sentiment_score) AS avg_sent,
+            COALESCE(primary_country, 'UNK') AS cc
+        FROM news_articles,
+             json_array_elements(pressure_tags) AS pt
+        WHERE published_at >= :cutoff
+          AND pressure_tags IS NOT NULL
+          AND pt->>'tag' IS NOT NULL
+          {country_filter}
+        GROUP BY pt->>'tag', COALESCE(primary_country, 'UNK')
+    """)
+    rows = db.execute(agg_sql, params).fetchall()
 
-    tag_counts: dict = {}
-    tag_sentiment: dict = {}
-    tag_articles: dict = {}
+    tag_totals: dict = {}
+    tag_sent: dict = {}
     country_pressures: dict = {}
+    for tag, cnt, avg_s, cc in rows:
+        tag_totals[tag] = tag_totals.get(tag, 0) + cnt
+        if avg_s is not None:
+            prev = tag_sent.get(tag, (0.0, 0))
+            tag_sent[tag] = (prev[0] + avg_s * cnt, prev[1] + cnt)
+        if cc not in country_pressures:
+            country_pressures[cc] = {}
+        country_pressures[cc][tag] = country_pressures[cc].get(tag, 0) + cnt
 
-    for a in articles:
-        cc = a.primary_country or "UNK"
-        for pt in (a.pressure_tags or []):
-            tag = pt.get("tag")
-            score = pt.get("score", 0)
-            if not tag:
-                continue
-            if tag not in tag_counts:
-                tag_counts[tag] = 0
-                tag_sentiment[tag] = []
-                tag_articles[tag] = []
-            tag_counts[tag] += 1
-            if a.sentiment_score is not None:
-                tag_sentiment[tag].append(a.sentiment_score)
+    total_articles = db.execute(text(f"""
+        SELECT COUNT(DISTINCT id) FROM news_articles
+        WHERE published_at >= :cutoff AND pressure_tags IS NOT NULL
+        {country_filter}
+    """), params).scalar() or 0
+
+    top_tags = sorted(tag_totals, key=tag_totals.get, reverse=True)
+
+    top_articles_sql = text(f"""
+        SELECT pt->>'tag' AS tag, a.id, a.title,
+               COALESCE(a.primary_country, 'UNK') AS cc,
+               ROUND(a.sentiment_score::numeric, 3) AS sentiment,
+               a.published_at, a.source_name, a.source_url,
+               (pt->>'score')::float AS score
+        FROM news_articles a,
+             json_array_elements(a.pressure_tags) AS pt
+        WHERE a.published_at >= :cutoff
+          AND a.pressure_tags IS NOT NULL
+          AND pt->>'tag' = ANY(:top_tags)
+          {country_filter}
+        ORDER BY (pt->>'score')::float DESC NULLS LAST
+    """)
+    params["top_tags"] = top_tags[:15]
+    art_rows = db.execute(top_articles_sql, params).fetchall()
+
+    tag_articles: dict = {}
+    for tag, aid, title, cc, sentiment, pub, src, url, score in art_rows:
+        if tag not in tag_articles:
+            tag_articles[tag] = []
+        if len(tag_articles[tag]) < 5:
             tag_articles[tag].append({
-                "id": a.id,
-                "title": a.title,
-                "country": cc,
-                "sentiment": round(a.sentiment_score, 3) if a.sentiment_score is not None else None,
-                "date": a.published_at.isoformat() if a.published_at else None,
-                "source": a.source_name,
-                "url": a.source_url,
-                "score": score,
+                "id": aid, "title": title, "country": cc,
+                "sentiment": float(sentiment) if sentiment is not None else None,
+                "date": pub.isoformat() if pub else None,
+                "source": src, "url": url, "score": score or 0,
             })
-            if cc not in country_pressures:
-                country_pressures[cc] = {}
-            if tag not in country_pressures[cc]:
-                country_pressures[cc][tag] = 0
-            country_pressures[cc][tag] += 1
 
     pressures = []
-    for tag in sorted(tag_counts, key=tag_counts.get, reverse=True):
-        sents = tag_sentiment.get(tag, [])
-        avg_sent = sum(sents) / len(sents) if sents else 0.0
-        arts = tag_articles.get(tag, [])
-        arts.sort(key=lambda x: x.get("score", 0), reverse=True)
+    for tag in top_tags:
+        s_sum, s_cnt = tag_sent.get(tag, (0.0, 0))
+        avg_sent = round(s_sum / s_cnt, 3) if s_cnt > 0 else 0.0
         pressures.append({
             "tag": tag,
             "label": tag.replace("_", " ").title(),
-            "count": tag_counts[tag],
-            "avg_sentiment": round(avg_sent, 3),
+            "count": tag_totals[tag],
+            "avg_sentiment": avg_sent,
             "trend_direction": "negative" if avg_sent < -0.15 else "positive" if avg_sent > 0.15 else "neutral",
-            "top_articles": arts[:5],
+            "top_articles": tag_articles.get(tag, []),
         })
 
     top_countries = []
@@ -2733,7 +2760,7 @@ def get_pressure_analysis(
         })
 
     return {
-        "total_articles_analyzed": len(articles),
+        "total_articles_analyzed": total_articles,
         "days": days,
         "pressures": pressures,
         "country_breakdown": top_countries,

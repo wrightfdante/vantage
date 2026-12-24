@@ -251,18 +251,17 @@ export default function AnalysisPage() {
     const escParams = new URLSearchParams()
     if (fcCountrySearch.trim()) escParams.set('country_a', fcCountrySearch.trim().toUpperCase())
     Promise.all([
-      fetch(`/api/analysis/escalation-forecast?${params}`).then(r => r.json()),
-      fetch(`/api/analysis/pressures?days=${fcDays}`).then(r => r.json()).catch(() => null),
+      fetch(`/api/analysis/escalation-forecast?${params}`).then(r => r.json()).catch(() => []),
       fetch(`/api/analysis/escalation-sequences?${escParams}`).then(r => r.json()).catch(() => []),
       fetch('/api/analysis/economic-stress').then(r => r.json()).catch(() => []),
-    ]).then(([forecasts, pressures, esc, stress]) => {
-      setFcData(forecasts)
-      setPressureData(pressures)
+    ]).then(([forecasts, esc, stress]) => {
+      setFcData(Array.isArray(forecasts) ? forecasts : [])
       setFcEscalation(Array.isArray(esc) ? esc : [])
       setFcEconStress(Array.isArray(stress) ? stress : [])
       setFcLoading(false)
       if (!fcSelected && forecasts.length > 0) setFcSelected(forecasts[0])
     }).catch(() => setFcLoading(false))
+    fetch(`/api/analysis/pressures?days=${fcDays}`).then(r => r.json()).then(d => setPressureData(d)).catch(() => {})
   }, [fcRegion, fcTrend, fcDays, fcConflictOnly, fcSort, fcCountrySearch])
 
   useEffect(() => { if (tab === 4 && !fcData && !fcLoading) runForecast() }, [tab])
