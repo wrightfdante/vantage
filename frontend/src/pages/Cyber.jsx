@@ -52,6 +52,13 @@ const getSev = severity => {
   return 'low'
 }
 
+const parseKevDetails = (desc) => {
+  if (!desc) return null
+  const m = desc.match(/\[CISA KEV:\s*([^,]+),\s*added\s*([^,]+),\s*ransomware:\s*([^\]]+)\]/)
+  if (!m) return null
+  return { name: m[1].trim(), dateAdded: m[2].trim(), ransomwareUse: m[3].trim() }
+}
+
 const TABS = ['OVERVIEW', 'CVE TRACKER', 'APT GROUPS', 'RANSOMWARE', 'THREAT FEEDS']
 
 export default function CyberPage() {
@@ -122,6 +129,7 @@ export default function CyberPage() {
           !(t.description || '').toLowerCase().includes(cveSearch.toLowerCase())) return false
       if (cveFilter === 'kev' && !kevIds.has(t.cve)) return false
       if (cveFilter === 'critical' && getSev(t.severity) !== 'critical') return false
+      if (cveFilter === 'high' && getSev(t.severity) !== 'high' && getSev(t.severity) !== 'critical') return false
       return true
     }).sort((a, b) => new Date(b.first_seen || b.date || 0) - new Date(a.first_seen || a.date || 0)),
     [threats, cveSearch, cveFilter, kevIds]
@@ -174,6 +182,14 @@ export default function CyberPage() {
 
   if (loading) return <div style={s.page}><div style={{ padding: '40px', color: '#a0aec0' }}>Loading cyber intelligence...</div></div>
 
+  const totalCves = cveThreats.length || (threats.filter(t => (t.type||'').toLowerCase().includes('vuln') || (t.name||'').startsWith('CVE-')).length)
+  const critCves = threats.filter(t => ((t.type||'').toLowerCase().includes('vuln') || (t.name||'').startsWith('CVE-')) && getSev(t.severity) === 'critical').length
+  const highCves = threats.filter(t => ((t.type||'').toLowerCase().includes('vuln') || (t.name||'').startsWith('CVE-')) && getSev(t.severity) === 'high').length
+  const avgCvss = (() => {
+    const scores = cveThreats.map(t => t.cvss_score || (typeof t.severity === 'number' ? t.severity * 10 : null)).filter(Boolean)
+    return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '-'
+  })()
+
   return (
     <div style={s.page}>
       <div style={s.topBar}>
@@ -203,204 +219,251 @@ export default function CyberPage() {
         ))}
       </div>
 
-      {/* OVERVIEW */}
+      {/* ============ OVERVIEW ============ */}
       {tab === 0 && (() => {
-        const criticalKev = kev.slice(0, 6)
-        const recentHighImpact = threats.filter(t => getSev(t.severity) === 'critical' || getSev(t.severity) === 'high')
-          .filter(t => (t.description && t.description !== 'N/A' && t.description.toLowerCase() !== 'n/a') || (t.name && !t.name.includes('N/A'))).slice(0, 8)
+        const criticalKev = kev.slice(0, 8)
         const c2Threats = threats.filter(t => (t.type || '').toLowerCase().includes('c2') || (t.type || '').toLowerCase().includes('botnet'))
         const byCountry = {}
         nationStateActors.forEach(a => { if (a.country) byCountry[a.country] = (byCountry[a.country] || 0) + 1 })
-        const topAptCountries = Object.entries(byCountry).sort((a, b) => b[1] - a[1]).slice(0, 8)
-        const recentRansomware = (ransomware?.attacks || []).slice(0, 6)
+        const topAptCountries = Object.entries(byCountry).sort((a, b) => b[1] - a[1]).slice(0, 10)
+        const recentRansomware = (ransomware?.attacks || []).slice(0, 8)
+        const activeFeeds = (feeds.feed_health || []).filter(f => f.count_7d > 0).length
+        const totalFeeds = (feeds.feed_health || []).length
 
         return (
         <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
-          {/* Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '12px', marginBottom: '16px' }}>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #c53030', cursor: 'pointer' }} onClick={() => { setCveFilter('critical'); setTab(1) }}>
-              <div style={s.cardTitle}>Critical CVEs</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '26px', fontWeight: '700', color: '#c53030' }}>{stats?.critical_cves || 0}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>{stats?.kev_exploited || 0} exploited in wild</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #dd6b20', cursor: 'pointer' }} onClick={() => setTab(3)}>
-              <div style={s.cardTitle}>Ransomware Attacks</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '26px', fontWeight: '700', color: '#dd6b20' }}>{ransomware?.total || 0}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>{ransomware?.top_groups?.length || 0} active groups (90d)</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #6b46c1', cursor: 'pointer' }} onClick={() => { setMotFilter('nation-state'); setTab(2) }}>
-              <div style={s.cardTitle}>Nation-State APTs</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '26px', fontWeight: '700', color: '#6b46c1' }}>{nationStateActors.length}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>{nationStateActors.filter(a => a.active).length} currently active</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #2c5282', cursor: 'pointer' }} onClick={() => { setFeedSource('abuse_feodo'); setTab(4) }}>
-              <div style={s.cardTitle}>C2 Infrastructure</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '26px', fontWeight: '700', color: '#2c5282' }}>{stats?.c2_servers || c2Threats.length}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>command & control servers</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #38a169', cursor: 'pointer' }} onClick={() => setTab(4)}>
-              <div style={s.cardTitle}>Intel Feeds</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '26px', fontWeight: '700', color: '#38a169' }}>{(feeds.feed_health || []).filter(f => f.count_7d > 0).length}/{(feeds.feed_health || []).length}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>feeds active and reporting</div>
-            </div>
-          </div>
-
-          {/* Threat Activity (30d) */}
-          {cyberTimeline.length > 0 && (() => {
-            const filled = fillDates(cyberTimeline, 30)
-            const types = [...new Set(cyberTimeline.flatMap(d => Object.keys(d).filter(k => k !== 'date' && k !== 'total')))]
-            const typeColors = { vulnerability: '#c53030', ransomware: '#dd6b20', c2: '#2c5282', malware: '#6b46c1', botnet: '#975a16', other: '#a0aec0' }
-            return (
-            <div style={{ ...s.sideCard, marginBottom: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Threat Activity (30d)</div>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                  {types.map(t => (
-                    <span key={t} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '9px', color: '#718096' }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: typeColors[t] || '#a0aec0' }} />
-                      {t}
-                    </span>
-                  ))}
-                  <span style={{ fontSize: '9px', color: '#718096', fontFamily: "'JetBrains Mono', monospace", marginLeft: '6px' }}>{stats?.total_30d || 0} total</span>
-                </div>
-              </div>
-              <div style={{ height: '150px' }}>
-                <ResponsiveContainer>
-                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 8)} />
-                    <YAxis tick={{ fontSize: 8 }} width={28} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
-                    {types.map(t => (
-                      <Bar key={t} dataKey={t} stackId="a" fill={typeColors[t] || '#a0aec0'} name={t} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            )
-          })()}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-            {/* KEV - Actively Exploited */}
-            <div style={s.sideCard}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Actively Exploited (KEV)</div>
-                <button style={{ background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px' }}
-                  onClick={() => { setCveFilter('kev'); setTab(1) }}>View all →</button>
-              </div>
-              {criticalKev.length === 0 && <div style={{ fontSize: '11px', color: '#a0aec0', padding: '8px 0' }}>No KEV entries</div>}
-              {criticalKev.map((t, i) => (
-                <div key={`kev-${t.id || t.cve || i}-${i}`} style={{ display: 'flex', gap: '6px', padding: '4px 0', borderBottom: '1px solid #f1f3f5', alignItems: 'flex-start' }}>
-                  <div style={{ width: '3px', minHeight: '20px', background: '#c53030', borderRadius: '2px', flexShrink: 0 }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#c53030' }}>{t.cve || t.name}</span>
-                      <span style={s.badge('#fff5f5', '#c53030')}>KEV</span>
-                    </div>
-                    <div style={{ fontSize: '10px', color: '#4a5568', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {(t.description && t.description !== 'N/A') ? t.description : ((t.name || '').replace(/^CVE-\d{4}-\d+\s*[-—]\s*/, '') || 'No description')}
-                    </div>
+          {/* Two-column intelligence briefing */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+            {/* LEFT: Threat Landscape */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={s.panel}>
+                <div style={s.panelHeader}>Threat Landscape Summary</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+                  <div style={s.statCell} onClick={() => { setCveFilter('all'); setTab(1) }}>
+                    <div style={{ ...s.statCellVal, color: '#1a202c' }}>{totalCves}</div>
+                    <div style={s.statCellLbl}>Total CVEs</div>
+                  </div>
+                  <div style={s.statCell} onClick={() => { setCveFilter('critical'); setTab(1) }}>
+                    <div style={{ ...s.statCellVal, color: '#c53030' }}>{critCves}</div>
+                    <div style={s.statCellLbl}>Critical</div>
+                  </div>
+                  <div style={s.statCell} onClick={() => { setCveFilter('kev'); setTab(1) }}>
+                    <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{stats?.kev_exploited || 0}</div>
+                    <div style={s.statCellLbl}>KEV Exploited</div>
                   </div>
                 </div>
-              ))}
-            </div>
-
-            {/* Recent Ransomware Attacks */}
-            <div style={s.sideCard}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Recent Ransomware Attacks</div>
-                <button style={{ background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px' }}
-                  onClick={() => setTab(3)}>View all →</button>
-              </div>
-              {recentRansomware.length === 0 && <div style={{ fontSize: '11px', color: '#a0aec0', padding: '8px 0' }}>No ransomware data</div>}
-              {recentRansomware.map((a, i) => (
-                <div key={`rw-${a.id || i}`} style={{ display: 'flex', gap: '6px', padding: '4px 0', borderBottom: '1px solid #f1f3f5', alignItems: 'flex-start' }}>
-                  <div style={{ width: '3px', minHeight: '20px', background: '#dd6b20', borderRadius: '2px', flexShrink: 0 }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: '600', color: '#1a202c' }}>{a.victim || 'Unknown'}</span>
-                      <span style={{ marginLeft: 'auto', fontSize: '8px', color: '#a0aec0' }}>{timeAgo(a.date)}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                      <span style={s.badge('#fffff0', '#975a16')}>{a.group}</span>
-                    </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+                  <div style={s.statCell} onClick={() => setTab(3)}>
+                    <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{ransomware?.total || 0}</div>
+                    <div style={s.statCellLbl}>Ransomware (90d)</div>
+                  </div>
+                  <div style={s.statCell} onClick={() => setTab(3)}>
+                    <div style={{ ...s.statCellVal, color: '#975a16' }}>{ransomware?.top_groups?.length || 0}</div>
+                    <div style={s.statCellLbl}>Active Groups</div>
+                  </div>
+                  <div style={s.statCell} onClick={() => { setMotFilter('nation-state'); setTab(2) }}>
+                    <div style={{ ...s.statCellVal, color: '#6b46c1' }}>{nationStateActors.length}</div>
+                    <div style={s.statCellLbl}>Nation-State APTs</div>
                   </div>
                 </div>
-              ))}
-            </div>
-
-            {/* Nation-State APT Attribution */}
-            <div style={s.sideCard}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Nation-State APT Attribution</div>
-                <button style={{ background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px' }}
-                  onClick={() => { setMotFilter('nation-state'); setTab(2) }}>View all →</button>
-              </div>
-              {topAptCountries.map(([c, n], i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', cursor: 'pointer' }}
-                  onClick={() => goCountry(c)}>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '30px' }}>{c}</span>
-                  <div style={{ flex: 1, height: '14px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${Math.min(100, (n / (topAptCountries[0]?.[1] || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0' }}>
+                  <div style={s.statCell}>
+                    <div style={{ ...s.statCellVal, color: '#2c5282' }}>{stats?.c2_servers || c2Threats.length}</div>
+                    <div style={s.statCellLbl}>C2 Servers</div>
                   </div>
-                  <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#718096', width: '25px', textAlign: 'right' }}>{n}</span>
+                  <div style={s.statCell} onClick={() => setTab(4)}>
+                    <div style={{ ...s.statCellVal, color: '#38a169' }}>{activeFeeds}/{totalFeeds}</div>
+                    <div style={s.statCellLbl}>Feeds Active</div>
+                  </div>
+                  <div style={s.statCell}>
+                    <div style={{ ...s.statCellVal, color: '#4a5568' }}>{avgCvss}</div>
+                    <div style={s.statCellLbl}>Avg CVSS</div>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            {/* Severity Distribution */}
-            {stats?.severity_dist?.length > 0 && (
-              <div style={s.sideCard}>
-                <div style={s.cardTitle}>Severity Distribution (30d)</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginTop: '8px' }}>
-                  {stats.severity_dist.map((d, i) => {
-                    const sc = sevColors[d.level] || sevColors.low
-                    return (
-                      <div key={i} style={{ textAlign: 'center', padding: '8px', background: sc.bg, borderRadius: '4px', cursor: 'pointer' }}
-                        onClick={() => { setCveFilter(d.level === 'critical' ? 'critical' : 'all'); setTab(1) }}>
-                        <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '22px', fontWeight: '700', color: sc.fg }}>{d.count}</div>
-                        <div style={{ fontSize: '9px', color: sc.fg, textTransform: 'uppercase', fontWeight: '600' }}>{d.level}</div>
+              {/* Threat Activity Chart */}
+              {cyberTimeline.length > 0 && (() => {
+                const filled = fillDates(cyberTimeline, 30)
+                const types = [...new Set(cyberTimeline.flatMap(d => Object.keys(d).filter(k => k !== 'date' && k !== 'total')))]
+                const typeColors = { vulnerability: '#c53030', ransomware: '#dd6b20', c2: '#2c5282', malware: '#6b46c1', botnet: '#975a16', other: '#a0aec0' }
+                return (
+                <div style={s.panel}>
+                  <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Threat Activity (30d)</span>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      {types.map(t => (
+                        <span key={t} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '9px', color: '#718096', fontWeight: '400' }}>
+                          <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: typeColors[t] || '#a0aec0' }} />
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ height: '160px', padding: '8px 12px 4px' }}>
+                    <ResponsiveContainer>
+                      <BarChart data={filled} barCategoryGap="1%" barGap={0}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
+                        <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 8)} />
+                        <YAxis tick={{ fontSize: 8 }} width={28} allowDecimals={false} />
+                        <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
+                        {types.map(t => (
+                          <Bar key={t} dataKey={t} stackId="a" fill={typeColors[t] || '#a0aec0'} name={t} />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+                )
+              })()}
+
+              {/* Severity Distribution */}
+              {stats?.severity_dist?.length > 0 && (
+                <div style={s.panel}>
+                  <div style={s.panelHeader}>Severity Distribution (30d)</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(${stats.severity_dist.length}, 1fr)`, gap: '0' }}>
+                    {stats.severity_dist.map((d, i) => {
+                      const sc = sevColors[d.level] || sevColors.low
+                      return (
+                        <div key={i} style={{ textAlign: 'center', padding: '12px 8px', background: sc.bg, cursor: 'pointer', borderRight: i < stats.severity_dist.length - 1 ? '1px solid #e2e8f0' : 'none' }}
+                          onClick={() => { setCveFilter(d.level === 'critical' ? 'critical' : 'all'); setTab(1) }}>
+                          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '24px', fontWeight: '800', color: sc.fg }}>{d.count}</div>
+                          <div style={{ fontSize: '9px', color: sc.fg, textTransform: 'uppercase', fontWeight: '700', letterSpacing: '0.5px' }}>{d.level}</div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT: Priority Items */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* KEV Actively Exploited */}
+              <div style={s.panel}>
+                <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Actively Exploited (KEV)</span>
+                  <button style={s.panelLink} onClick={() => { setCveFilter('kev'); setTab(1) }}>View all →</button>
+                </div>
+                {criticalKev.length === 0 && <div style={s.emptyState}>No KEV entries</div>}
+                {criticalKev.map((t, i) => {
+                  const cvss = t.cvss_score != null ? t.cvss_score : (typeof t.severity === 'number' ? t.severity * 10 : null)
+                  return (
+                  <div key={`kev-${t.id || t.cve || i}-${i}`} style={{ display: 'flex', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #f1f3f5', alignItems: 'flex-start' }}>
+                    <div style={{ width: '3px', minHeight: '24px', background: '#c53030', borderRadius: '2px', flexShrink: 0 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color: '#c53030' }}>{t.cve || t.name}</span>
+                        {cvss != null && <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: cvss >= 9 ? '#c53030' : '#dd6b20' }}>{Number(cvss).toFixed(1)}</span>}
+                        <span style={s.badge('#fff5f5', '#c53030')}>KEV</span>
                       </div>
-                    )
-                  })}
-                </div>
+                      <div style={{ fontSize: '10px', color: '#4a5568', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '1px' }}>
+                        {(t.description && t.description !== 'N/A') ? t.description.replace(/\s*\[CISA KEV:.*?\]/, '') : ((t.name || '').replace(/^CVE-\d{4}-\d+\s*[-—]\s*/, '') || 'No description')}
+                      </div>
+                    </div>
+                  </div>
+                )})}
               </div>
-            )}
 
-            {/* Feed Health */}
-            <div style={s.sideCard}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Intelligence Feed Status</div>
-                <button style={{ background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px' }}
-                  onClick={() => setTab(4)}>View all →</button>
-              </div>
-              {(feeds.feed_health || []).map((f, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 0', borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
-                  onClick={() => { setFeedSource(f.source); setTab(4) }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e', flexShrink: 0 }} />
-                  <span style={{ fontSize: '11px', color: '#1a202c', fontWeight: '600', flex: 1 }}>{f.source.replace(/_/g, ' ')}</span>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#718096' }}>{f.count_7d}</span>
-                  <span style={{ fontSize: '9px', color: '#a0aec0' }}>{timeAgo(f.last_update)}</span>
+              {/* Recent Ransomware */}
+              <div style={s.panel}>
+                <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Recent Ransomware Attacks</span>
+                  <button style={s.panelLink} onClick={() => setTab(3)}>View all →</button>
                 </div>
-              ))}
-              {(!feeds.feed_health || feeds.feed_health.length === 0) && <div style={{ fontSize: '10px', color: '#a0aec0' }}>No feed data</div>}
+                {recentRansomware.length === 0 && <div style={s.emptyState}>No ransomware data</div>}
+                {recentRansomware.map((a, i) => (
+                  <div key={`rw-${a.id || i}`} style={{ display: 'flex', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #f1f3f5', alignItems: 'center' }}>
+                    <div style={{ width: '3px', height: '28px', background: '#dd6b20', borderRadius: '2px', flexShrink: 0 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#1a202c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.victim || 'Unknown'}</div>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '1px' }}>
+                        <span style={s.badge('#fffff0', '#975a16')}>{a.group}</span>
+                        {a.sector && <span style={{ fontSize: '9px', color: '#718096' }}>{a.sector}</span>}
+                        {a.country && <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#2c5282', fontWeight: '700' }}>{a.country}</span>}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '9px', color: '#a0aec0', whiteSpace: 'nowrap' }}>{timeAgo(a.date)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Nation-State APT Attribution */}
+              <div style={s.panel}>
+                <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Nation-State APT Attribution</span>
+                  <button style={s.panelLink} onClick={() => { setMotFilter('nation-state'); setTab(2) }}>View all →</button>
+                </div>
+                <div style={{ padding: '8px 12px' }}>
+                  {topAptCountries.map(([c, n], i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0', cursor: 'pointer' }}
+                      onClick={() => goCountry(c)}>
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color: '#2c5282', width: '30px' }}>{c}</span>
+                      <div style={{ flex: 1, height: '14px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${Math.min(100, (n / (topAptCountries[0]?.[1] || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
+                      </div>
+                      <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#718096', width: '25px', textAlign: 'right' }}>{n}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Feed Health */}
+              <div style={s.panel}>
+                <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Intelligence Feed Status</span>
+                  <button style={s.panelLink} onClick={() => setTab(4)}>View all →</button>
+                </div>
+                {(feeds.feed_health || []).map((f, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
+                    onClick={() => { setFeedSource(f.source); setTab(4) }}>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e', flexShrink: 0 }} />
+                    <span style={{ fontSize: '11px', color: '#1a202c', fontWeight: '600', flex: 1 }}>{f.source.replace(/_/g, ' ')}</span>
+                    <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#718096', fontWeight: '700' }}>{f.count_7d}</span>
+                    <span style={{ fontSize: '9px', color: '#a0aec0', minWidth: '50px', textAlign: 'right' }}>{timeAgo(f.last_update)}</span>
+                  </div>
+                ))}
+                {(!feeds.feed_health || feeds.feed_health.length === 0) && <div style={s.emptyState}>No feed data</div>}
+              </div>
             </div>
           </div>
         </div>
         )
       })()}
 
-      {/* CVE TRACKER */}
+      {/* ============ CVE TRACKER ============ */}
       {tab === 1 && (
         <div style={{ flex: 1, overflow: 'auto' }}>
+          {/* Summary stats bar */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('all')}>
+              <div style={{ ...s.statCellVal, color: '#1a202c' }}>{totalCves}</div>
+              <div style={s.statCellLbl}>Total CVEs</div>
+            </div>
+            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('critical')}>
+              <div style={{ ...s.statCellVal, color: '#c53030' }}>{critCves}</div>
+              <div style={s.statCellLbl}>Critical</div>
+            </div>
+            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('high')}>
+              <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{highCves}</div>
+              <div style={s.statCellLbl}>High</div>
+            </div>
+            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('kev')}>
+              <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{kevIds.size}</div>
+              <div style={s.statCellLbl}>KEV Exploited</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#4a5568' }}>{avgCvss}</div>
+              <div style={s.statCellLbl}>Avg CVSS</div>
+            </div>
+          </div>
+
           <div style={s.filterRow}>
             <input style={{ ...s.filterInput, width: '250px' }} placeholder="Search CVEs..." value={cveSearch} onChange={e => setCveSearch(e.target.value)} />
             <select style={s.filterInput} value={cveFilter} onChange={e => setCveFilter(e.target.value)}>
               <option value="all">All CVEs</option>
               <option value="critical">Critical Only</option>
+              <option value="high">High & Critical</option>
               <option value="kev">KEV (Exploited in Wild)</option>
             </select>
             <span style={{ marginLeft: 'auto', fontSize: '10px', color: '#718096' }}>{cveThreats.length} vulnerabilities</span>
@@ -424,6 +487,8 @@ export default function CyberPage() {
                 const isKev = kevIds.has(t.cve)
                 const isExp = expandedCve === t.id
                 const products = (t.name || '').replace(/^CVE-\d{4}-\d+\s*[-—]\s*/, '').trim()
+                const kevInfo = isKev ? parseKevDetails(t.description) : null
+                const cleanDesc = (t.description || '').replace(/\s*\[CISA KEV:.*?\]/, '').trim()
                 return (
                   <React.Fragment key={`cve-${t.id || t.cve || i}-${i}`}>
                     <tr style={{ cursor: 'pointer', background: isExp ? '#f8f9fa' : 'transparent' }} onClick={() => setExpandedCve(isExp ? null : t.id)}>
@@ -437,7 +502,7 @@ export default function CyberPage() {
                       </td>
                       <td style={s.td}>{isKev ? <span style={s.badge('#fff5f5', '#c53030')}>EXPLOITED</span> : <span style={{ fontSize: '9px', color: '#a0aec0' }}>-</span>}</td>
                       <td style={{ ...s.td, maxWidth: '400px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {(t.description && t.description !== 'N/A') ? t.description : (products || '-')}
+                        {cleanDesc && cleanDesc !== 'N/A' ? cleanDesc : (products || '-')}
                       </td>
                       <td style={{ ...s.td, fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {products && products !== 'N/A' ? products : '-'}
@@ -446,44 +511,68 @@ export default function CyberPage() {
                     </tr>
                     {isExp && (
                       <tr>
-                        <td colSpan="7" style={{ padding: '12px 16px', background: '#f8f9fa', borderBottom: '2px solid #e2e8f0' }}>
-                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
-                            <div>
+                        <td colSpan="7" style={{ padding: '0', background: '#f8f9fa', borderBottom: '2px solid #e2e8f0' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0' }}>
+                            {/* Description */}
+                            <div style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0' }}>
                               <div style={s.detailLabel}>Full Description</div>
-                              <div style={{ fontSize: '12px', color: '#1a202c', lineHeight: '1.5', marginBottom: '8px' }}>
-                                {(t.description && t.description !== 'N/A') ? t.description : 'No description available from NVD'}
+                              <div style={{ fontSize: '12px', color: '#1a202c', lineHeight: '1.6', marginBottom: '10px' }}>
+                                {cleanDesc && cleanDesc !== 'N/A' ? cleanDesc : 'No description available from NVD'}
                               </div>
                               {t.source_url && (
                                 <a href={t.source_url} target="_blank" rel="noopener noreferrer"
-                                  style={{ fontSize: '11px', color: '#2c5282', textDecoration: 'none' }}>
+                                  style={{ fontSize: '11px', color: '#2c5282', textDecoration: 'none', display: 'inline-block', padding: '2px 8px', background: '#ebf8ff', borderRadius: '2px' }}>
                                   View on NVD ↗
                                 </a>
                               )}
                             </div>
-                            <div>
-                              <div style={s.detailLabel}>Details</div>
-                              <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '4px' }}>
-                                <strong>CVSS:</strong> {t.cvss_score != null ? t.cvss_score.toFixed(1) : '-'} / 10
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '4px' }}>
-                                <strong>Affected:</strong> {products && products !== 'N/A' ? products : 'Not specified'}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '4px' }}>
-                                <strong>Published:</strong> {fmtDate(t.first_seen)}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '4px' }}>
-                                <strong>Last Modified:</strong> {fmtDate(t.last_seen)}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '4px' }}>
-                                <strong>Source:</strong> {t.source || '-'}
-                              </div>
-                              {isKev && <div style={{ ...s.badge('#fff5f5', '#c53030'), marginTop: '4px', fontSize: '10px' }}>Known Exploited Vulnerability</div>}
+                            {/* Technical Details */}
+                            <div style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0' }}>
+                              <div style={s.detailLabel}>Technical Details</div>
+                              <div style={s.detailRow}><span style={s.detailKey}>CVSS Score</span><span style={{ ...s.detailValue, color: sev === 'critical' ? '#c53030' : sev === 'high' ? '#dd6b20' : '#4a5568', fontWeight: '700' }}>{t.cvss_score != null ? t.cvss_score.toFixed(1) : '-'} / 10</span></div>
+                              <div style={s.detailRow}><span style={s.detailKey}>Severity</span><span style={s.badge(sc.bg, sc.fg)}>{sev}</span></div>
+                              <div style={s.detailRow}><span style={s.detailKey}>Affected</span><span style={s.detailValue}>{products && products !== 'N/A' ? products : 'Not specified'}</span></div>
+                              <div style={s.detailRow}><span style={s.detailKey}>Published</span><span style={s.detailValue}>{fmtDate(t.first_seen)}</span></div>
+                              <div style={s.detailRow}><span style={s.detailKey}>Last Modified</span><span style={s.detailValue}>{fmtDate(t.last_seen)}</span></div>
+                              <div style={s.detailRow}><span style={s.detailKey}>Source</span><span style={s.detailValue}>{t.source || '-'}</span></div>
                               {t.mitre_techniques?.length > 0 && (
-                                <div style={{ marginTop: '6px' }}>
+                                <div style={{ marginTop: '8px' }}>
                                   <div style={s.detailLabel}>MITRE ATT&CK</div>
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px' }}>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
                                     {t.mitre_techniques.map((tech, i) => (
-                                      <span key={i} style={{ fontSize: '8px', padding: '1px 4px', borderRadius: '2px', background: '#ebf8ff', color: '#2c5282', fontWeight: '600' }}>{tech}</span>
+                                      <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#ebf8ff', color: '#2c5282', fontWeight: '600' }}>{tech}</span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            {/* KEV & References */}
+                            <div style={{ padding: '12px 16px' }}>
+                              {isKev && (
+                                <>
+                                  <div style={s.detailLabel}>CISA KEV Status</div>
+                                  <div style={{ background: '#fff5f5', border: '1px solid #feb2b2', borderRadius: '4px', padding: '8px', marginBottom: '10px' }}>
+                                    <div style={{ ...s.badge('#c53030', '#ffffff'), marginBottom: '6px', fontSize: '9px' }}>Known Exploited Vulnerability</div>
+                                    {kevInfo && (
+                                      <>
+                                        <div style={s.detailRow}><span style={s.detailKey}>KEV Name</span><span style={s.detailValue}>{kevInfo.name}</span></div>
+                                        <div style={s.detailRow}><span style={s.detailKey}>Date Added</span><span style={s.detailValue}>{kevInfo.dateAdded}</span></div>
+                                        <div style={s.detailRow}><span style={s.detailKey}>Ransomware Use</span><span style={{ ...s.detailValue, color: kevInfo.ransomwareUse === 'Known' ? '#c53030' : '#718096', fontWeight: kevInfo.ransomwareUse === 'Known' ? '700' : '400' }}>{kevInfo.ransomwareUse}</span></div>
+                                      </>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                              <div style={s.detailLabel}>References</div>
+                              {t.source_url && <div style={{ fontSize: '11px', marginBottom: '4px' }}><a href={t.source_url} target="_blank" rel="noopener noreferrer" style={{ color: '#2c5282', textDecoration: 'none' }}>NVD Entry ↗</a></div>}
+                              {t.cve && <div style={{ fontSize: '11px', marginBottom: '4px' }}><a href={`https://www.cve.org/CVERecord?id=${t.cve}`} target="_blank" rel="noopener noreferrer" style={{ color: '#2c5282', textDecoration: 'none' }}>CVE Record ↗</a></div>}
+                              {isKev && <div style={{ fontSize: '11px', marginBottom: '4px' }}><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer" style={{ color: '#2c5282', textDecoration: 'none' }}>CISA KEV Catalog ↗</a></div>}
+                              {(t.target_sectors || []).length > 0 && (
+                                <div style={{ marginTop: '8px' }}>
+                                  <div style={s.detailLabel}>Affected Sectors</div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                                    {t.target_sectors.map((sec, i) => (
+                                      <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#fffff0', color: '#975a16', fontWeight: '600' }}>{sec}</span>
                                     ))}
                                   </div>
                                 </div>
@@ -502,7 +591,7 @@ export default function CyberPage() {
         </div>
       )}
 
-      {/* APT GROUPS */}
+      {/* ============ APT GROUPS ============ */}
       {tab === 2 && (
         <div style={{ flex: 1, overflow: 'auto' }}>
           <div style={s.filterRow}>
@@ -521,90 +610,132 @@ export default function CyberPage() {
             </select>
             <span style={{ marginLeft: 'auto', fontSize: '10px', color: '#718096' }}>{filteredActors.length} groups</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1px' }}>
+          <div style={{ padding: '0' }}>
             {filteredActors.map((actor, i) => {
               const mc = motColors[actor.motivation] || defaultMot
               const isExp = expandedActor === actor.id
               return (
                 <React.Fragment key={`apt-${actor.id || actor.actor || i}-${i}`}>
-                  <div style={{ background: '#f8f9fa', border: '1px solid #e2e8f0', padding: '12px', cursor: 'pointer',
-                    borderLeft: isExp ? '3px solid #6b46c1' : '3px solid transparent' }}
+                  <div style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', borderLeft: isExp ? '3px solid #6b46c1' : '3px solid transparent', background: isExp ? '#f8f9fa' : '#ffffff' }}
                     onClick={() => setExpandedActor(isExp ? null : actor.id)}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: actor.active ? '#38a169' : '#a0aec0' }} />
-                      <span style={{ fontSize: '13px', fontWeight: '700', color: '#1a202c' }}>{actor.actor}</span>
-                      {actor.mitre_id && <span style={{ fontSize: '8px', fontFamily: "'JetBrains Mono', monospace", color: '#718096' }}>{actor.mitre_id}</span>}
-                    </div>
-                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                    {/* Header Row */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px 4px' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: actor.active ? '#38a169' : '#a0aec0', flexShrink: 0 }} />
+                      <span style={{ fontSize: '14px', fontWeight: '700', color: '#1a202c' }}>{actor.actor}</span>
+                      {actor.mitre_id && <span style={{ fontSize: '9px', fontFamily: "'JetBrains Mono', monospace", color: '#718096', background: '#f1f3f5', padding: '1px 5px', borderRadius: '2px' }}>{actor.mitre_id}</span>}
+                      {actor.country && (
+                        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '800', color: '#2c5282', background: '#ebf8ff', padding: '1px 6px', borderRadius: '2px', cursor: 'pointer' }}
+                          onClick={e => { e.stopPropagation(); goCountry(actor.country) }}>{actor.country}</span>
+                      )}
                       <span style={s.badge(mc.bg, mc.fg)}>{(actor.motivation || 'unknown').replace(/_/g, ' ')}</span>
-                      {actor.country && <span style={{ fontSize: '9px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', cursor: 'pointer', fontWeight: '700' }}
-                        onClick={e => { e.stopPropagation(); goCountry(actor.country) }}>{actor.country}</span>}
+                      <span style={{ fontSize: '9px', color: actor.active ? '#38a169' : '#a0aec0', fontWeight: '600', marginLeft: 'auto' }}>{actor.active ? 'ACTIVE' : 'INACTIVE'}</span>
                     </div>
-                    {actor.aliases?.length > 0 && (
-                      <div style={{ fontSize: '9px', color: '#718096', marginBottom: '3px' }}>
-                        aka {(actor.aliases || []).slice(0, 4).join(', ')}{actor.aliases.length > 4 ? ` +${actor.aliases.length - 4}` : ''}
-                      </div>
-                    )}
-                    {actor.ttps?.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px', marginTop: '3px' }}>
-                        {(actor.ttps || []).slice(0, 8).map((t, i) => (
-                          <span key={i} style={{ fontSize: '7px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600', background: '#ebf8ff', color: '#2c5282' }}>{t}</span>
-                        ))}
-                        {actor.ttps.length > 8 && <span style={{ fontSize: '7px', color: '#a0aec0' }}>+{actor.ttps.length - 8}</span>}
-                      </div>
-                    )}
-                    {actor.sectors?.length > 0 && (
-                      <div style={{ fontSize: '9px', color: '#975a16', marginTop: '3px' }}>
-                        Targets: {(actor.sectors || []).join(', ')}
-                      </div>
-                    )}
+                    {/* Detail Row */}
+                    <div style={{ display: 'flex', gap: '16px', padding: '2px 14px 8px 36px', fontSize: '10px', color: '#718096', flexWrap: 'wrap' }}>
+                      {actor.aliases?.length > 0 && (
+                        <span>aka {(actor.aliases || []).slice(0, 5).join(', ')}{(actor.aliases||[]).length > 5 ? ` +${actor.aliases.length - 5}` : ''}</span>
+                      )}
+                      {actor.sectors?.length > 0 && (
+                        <span style={{ color: '#975a16' }}>Targets: {(actor.sectors || []).slice(0, 4).join(', ')}{(actor.sectors||[]).length > 4 ? ` +${actor.sectors.length - 4}` : ''}</span>
+                      )}
+                      {actor.regions?.length > 0 && (
+                        <span>Regions: {(actor.regions || []).slice(0, 3).join(', ')}</span>
+                      )}
+                      {actor.last_activity && <span>Last seen: {fmtDate(actor.last_activity)}</span>}
+                    </div>
                   </div>
+                  {/* Expanded Dossier */}
                   {isExp && (
-                    <div style={{ background: '#f8f9fa', border: '1px solid #e2e8f0', borderTop: 'none', padding: '12px', gridColumn: '1 / -1' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-                        {actor.aliases?.length > 0 && (
-                          <div>
-                            <div style={s.detailLabel}>Aliases</div>
-                            <div style={{ fontSize: '11px', color: '#4a5568' }}>{(actor.aliases || []).join(', ')}</div>
-                          </div>
-                        )}
-                        {actor.ttps?.length > 0 && (
-                          <div>
-                            <div style={s.detailLabel}>MITRE ATT&CK TTPs</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px' }}>
+                    <div style={{ background: '#f8f9fa', borderBottom: '2px solid #6b46c1', padding: '0' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0' }}>
+                        {/* TTPs */}
+                        <div style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0' }}>
+                          <div style={s.detailLabel}>MITRE ATT&CK TTPs ({(actor.ttps||[]).length})</div>
+                          {(actor.ttps||[]).length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
                               {(actor.ttps || []).map((t, i) => (
-                                <span key={i} style={{ fontSize: '8px', padding: '1px 4px', borderRadius: '2px', background: '#ebf8ff', color: '#2c5282', fontWeight: '600' }}>{t}</span>
+                                <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#ebf8ff', color: '#2c5282', fontWeight: '600' }}>{t}</span>
                               ))}
                             </div>
-                          </div>
-                        )}
-                        {actor.malware?.length > 0 && (
-                          <div>
-                            <div style={s.detailLabel}>Known Malware</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px' }}>
-                              {(actor.malware || []).map((m, i) => (
-                                <span key={i} style={{ fontSize: '8px', padding: '1px 4px', borderRadius: '2px', background: '#fff5f5', color: '#c53030', fontWeight: '600' }}>{m}</span>
-                              ))}
+                          ) : <div style={{ fontSize: '10px', color: '#a0aec0' }}>No TTPs recorded</div>}
+
+                          {(actor.malware||[]).length > 0 && (
+                            <div style={{ marginTop: '12px' }}>
+                              <div style={s.detailLabel}>Known Malware ({actor.malware.length})</div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                                {(actor.malware || []).map((m, i) => (
+                                  <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#fff5f5', color: '#c53030', fontWeight: '600' }}>{m}</span>
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        )}
-                        {actor.regions?.length > 0 && (
-                          <div>
-                            <div style={s.detailLabel}>Target Regions</div>
-                            <div style={{ fontSize: '11px', color: '#4a5568' }}>{(actor.regions || []).join(', ')}</div>
-                          </div>
-                        )}
-                        <div>
-                          <div style={s.detailLabel}>Status</div>
-                          <div style={{ fontSize: '11px', color: actor.active ? '#38a169' : '#a0aec0' }}>{actor.active ? 'Active' : 'Inactive'}</div>
-                          {actor.last_activity && <div style={{ fontSize: '9px', color: '#718096' }}>Last seen: {fmtDate(actor.last_activity)}</div>}
+                          )}
                         </div>
-                        <div>
+
+                        {/* Targeting */}
+                        <div style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0' }}>
+                          <div style={s.detailLabel}>Target Sectors</div>
+                          {(actor.sectors||[]).length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginBottom: '12px' }}>
+                              {(actor.sectors || []).map((sec, i) => (
+                                <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#fffff0', color: '#975a16', fontWeight: '600' }}>{sec}</span>
+                              ))}
+                            </div>
+                          ) : <div style={{ fontSize: '10px', color: '#a0aec0', marginBottom: '12px' }}>No sectors recorded</div>}
+
+                          <div style={s.detailLabel}>Target Regions</div>
+                          {(actor.regions||[]).length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                              {(actor.regions || []).map((r, i) => (
+                                <span key={i} style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '2px', background: '#f7fafc', color: '#4a5568', fontWeight: '600', border: '1px solid #e2e8f0' }}>{r}</span>
+                              ))}
+                            </div>
+                          ) : <div style={{ fontSize: '10px', color: '#a0aec0' }}>No regions recorded</div>}
+
+                          {actor.aliases?.length > 0 && (
+                            <div style={{ marginTop: '12px' }}>
+                              <div style={s.detailLabel}>All Known Aliases</div>
+                              <div style={{ fontSize: '11px', color: '#4a5568', lineHeight: '1.5' }}>{(actor.aliases || []).join(', ')}</div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Attribution & Status */}
+                        <div style={{ padding: '12px 16px' }}>
                           <div style={s.detailLabel}>Attribution</div>
-                          <div style={{ fontSize: '11px' }}>
-                            <span style={{ color: '#2c5282', fontWeight: '700', cursor: 'pointer' }}
-                              onClick={() => goCountry(actor.country)}>{actor.country}</span>
-                            {' '}<span style={{ color: '#718096' }}>({(actor.motivation || 'unknown').replace(/_/g, ' ')})</span>
+                          <div style={s.detailRow}>
+                            <span style={s.detailKey}>Country</span>
+                            <span style={{ ...s.detailValue, color: '#2c5282', fontWeight: '700', cursor: 'pointer' }}
+                              onClick={() => goCountry(actor.country)}>{actor.country || 'Unknown'}</span>
+                          </div>
+                          <div style={s.detailRow}>
+                            <span style={s.detailKey}>Motivation</span>
+                            <span style={s.detailValue}>{(actor.motivation || 'unknown').replace(/_/g, ' ')}</span>
+                          </div>
+                          <div style={s.detailRow}>
+                            <span style={s.detailKey}>Status</span>
+                            <span style={{ ...s.detailValue, color: actor.active ? '#38a169' : '#a0aec0', fontWeight: '700' }}>{actor.active ? 'Active' : 'Inactive'}</span>
+                          </div>
+                          {actor.mitre_id && (
+                            <div style={s.detailRow}>
+                              <span style={s.detailKey}>MITRE ID</span>
+                              <span style={s.detailValue}>{actor.mitre_id}</span>
+                            </div>
+                          )}
+                          {actor.last_activity && (
+                            <div style={s.detailRow}>
+                              <span style={s.detailKey}>Last Activity</span>
+                              <span style={s.detailValue}>{fmtDate(actor.last_activity)}</span>
+                            </div>
+                          )}
+
+                          <div style={{ marginTop: '12px' }}>
+                            <div style={s.detailLabel}>Quick Links</div>
+                            <div style={{ fontSize: '11px', color: '#2c5282', cursor: 'pointer', padding: '2px 0' }}
+                              onClick={() => navigate(`/explore?q=${encodeURIComponent(actor.actor)}`)}>Search in Explorer →</div>
+                            {actor.country && (
+                              <div style={{ fontSize: '11px', color: '#2c5282', cursor: 'pointer', padding: '2px 0' }}
+                                onClick={() => goCountry(actor.country)}>View {actor.country} Country Profile →</div>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -618,9 +749,238 @@ export default function CyberPage() {
         </div>
       )}
 
-      {/* THREAT FEEDS */}
+      {/* ============ RANSOMWARE ============ */}
+      {tab === 3 && (
+        <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
+          {/* Summary strip */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0', border: '1px solid #e2e8f0', borderRadius: '4px', marginBottom: '16px', overflow: 'hidden' }}>
+            <div style={{ ...s.statCell, borderLeft: '3px solid #dd6b20' }}>
+              <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{ransomware?.total || 0}</div>
+              <div style={s.statCellLbl}>Total Attacks (90d)</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#c53030' }}>{ransomware?.top_groups?.length || 0}</div>
+              <div style={s.statCellLbl}>Active Groups</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#975a16', fontSize: '16px' }}>{ransomware?.top_groups?.[0]?.group || '-'}</div>
+              <div style={s.statCellLbl}>Top Operator ({ransomware?.top_groups?.[0]?.count || 0})</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#4a5568' }}>{ransomware?.daily?.length ? (ransomware.total / Math.max(1, ransomware.daily.length)).toFixed(1) : '-'}</div>
+              <div style={s.statCellLbl}>Avg / Day</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#6b46c1', fontSize: '14px' }}>{ransomware?.sectors?.[0]?.sector || '-'}</div>
+              <div style={s.statCellLbl}>Top Sector</div>
+            </div>
+            <div style={s.statCell}>
+              <div style={{ ...s.statCellVal, color: '#2c5282' }}>{ransomware?.countries?.[0]?.country || '-'}</div>
+              <div style={s.statCellLbl}>Top Country</div>
+            </div>
+          </div>
+
+          {/* Activity by threat actor */}
+          {(ransomware?.daily?.length || 0) > 0 && (() => {
+            const groups = ransomware.daily_groups || []
+            const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
+            const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
+            const filled = fillDates(ransomware.daily, 90)
+            return (
+            <div style={{ ...s.panel, marginBottom: '16px' }}>
+              <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Attack Activity by Group (90d)</span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {allKeys.map((g, i) => (
+                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096', fontWeight: '400' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: grpColors[i] || '#a0aec0' }} />
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div style={{ height: '180px', padding: '8px 12px 4px' }}>
+                <ResponsiveContainer>
+                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 12)} />
+                    <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
+                    {allKeys.map((g, i) => (
+                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g} />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            )
+          })()}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '16px', marginBottom: '16px' }}>
+            {/* Top groups */}
+            <div style={s.panel}>
+              <div style={s.panelHeader}>Most Active Groups</div>
+              {(ransomware?.top_groups || []).map((g, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 12px', borderBottom: '1px solid #f1f3f5' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#a0aec0', width: '14px' }}>{i + 1}</span>
+                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a202c', flex: 1 }}>{g.group}</span>
+                  <div style={{ width: '60px', height: '10px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${Math.min(100, (g.count / (ransomware.top_groups[0]?.count || 1)) * 100)}%`, background: '#dd6b20', borderRadius: '2px' }} />
+                  </div>
+                  <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#dd6b20', fontWeight: '700', width: '25px', textAlign: 'right' }}>{g.count}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Recent attacks with description */}
+            <div style={s.panel}>
+              <div style={s.panelHeader}>Recent Victims</div>
+              <table style={s.table}>
+                <thead>
+                  <tr>
+                    <th style={s.th}>Victim</th>
+                    <th style={s.th}>Group</th>
+                    <th style={s.th}>Sector</th>
+                    <th style={s.th}>Country</th>
+                    <th style={s.th}>Description</th>
+                    <th style={s.th}>Discovered</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(ransomware?.attacks || []).map((a, i) => (
+                    <tr key={`rwa-${a.id || i}`}>
+                      <td style={{ ...s.td, fontWeight: '600', color: '#1a202c', whiteSpace: 'nowrap' }}>
+                        {a.victim || 'Unknown'}
+                        {a.source_url && <a href={a.source_url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: '#2c5282', marginLeft: '4px', fontSize: '8px' }}>↗</a>}
+                      </td>
+                      <td style={s.td}><span style={s.badge('#fffff0', '#975a16')}>{a.group}</span></td>
+                      <td style={{ ...s.td, fontSize: '10px', color: '#718096' }}>{a.sector || '-'}</td>
+                      <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#2c5282', fontWeight: '600' }}>{a.country || '-'}</td>
+                      <td style={{ ...s.td, fontSize: '10px', color: '#718096', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.description || '-'}</td>
+                      <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', whiteSpace: 'nowrap' }}>{fmtDate(a.date)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {(!ransomware?.attacks || ransomware.attacks.length === 0) && <div style={s.emptyState}>No ransomware data</div>}
+            </div>
+          </div>
+
+          {/* Sector & Country breakdown */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            {(ransomware?.sectors?.length || 0) > 0 && (
+              <div style={s.panel}>
+                <div style={s.panelHeader}>Targeted Sectors</div>
+                <div style={{ padding: '4px 12px' }}>
+                  {ransomware.sectors.map((sec, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
+                      <span style={{ fontSize: '11px', color: '#1a202c', flex: 1, fontWeight: i < 3 ? '700' : '400' }}>{sec.sector}</span>
+                      <div style={{ width: '100px', height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${Math.min(100, (sec.count / (ransomware.sectors[0]?.count || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
+                      </div>
+                      <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#6b46c1', fontWeight: '700', width: '28px', textAlign: 'right' }}>{sec.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(ransomware?.countries?.length || 0) > 0 && (
+              <div style={s.panel}>
+                <div style={s.panelHeader}>Targeted Countries</div>
+                <div style={{ padding: '4px 12px' }}>
+                  {ransomware.countries.map((co, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
+                      onClick={() => goCountry(co.country)}>
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{co.country}</span>
+                      <div style={{ flex: 1, height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${Math.min(100, (co.count / (ransomware.countries[0]?.count || 1)) * 100)}%`, background: '#2c5282', borderRadius: '2px' }} />
+                      </div>
+                      <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', fontWeight: '700', width: '28px', textAlign: 'right' }}>{co.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============ THREAT FEEDS ============ */}
       {tab === 4 && (
         <div style={{ flex: 1, overflow: 'auto' }}>
+          {/* Analytics summary */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+            {/* Stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0' }}>
+              <div style={s.statCell}>
+                <div style={{ ...s.statCellVal, color: '#1a202c' }}>{(feeds.entries || []).length}</div>
+                <div style={s.statCellLbl}>Total Indicators</div>
+              </div>
+              <div style={s.statCell}>
+                <div style={{ ...s.statCellVal, color: '#38a169' }}>{(feeds.feed_health || []).filter(f => f.count_7d > 0).length}/{(feeds.feed_health || []).length}</div>
+                <div style={s.statCellLbl}>Feeds Active</div>
+              </div>
+            </div>
+
+            {/* Indicators by type chart */}
+            {(() => {
+              const byType = {}
+              ;(feeds.entries || []).forEach(e => { const t = e.type || 'unknown'; byType[t] = (byType[t] || 0) + 1 })
+              const typeData = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 8)
+              if (typeData.length === 0) return null
+              return (
+                <div style={{ padding: '8px 12px', borderLeft: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '700', marginBottom: '4px' }}>Indicators by Type</div>
+                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    {typeData.map(([type, count], i) => (
+                      <div key={type} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                        <span style={{ fontSize: '10px', color: '#4a5568' }}>{type}</span>
+                        <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", fontWeight: '700', color: '#1a202c' }}>{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
+
+          {/* Feed health cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min((feeds.feed_health||[]).length, 5)}, 1fr)`, gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+            {(feeds.feed_health || []).map((f, i) => (
+              <div key={i} style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0', cursor: 'pointer', background: feedSource === f.source ? '#f8f9fa' : '#ffffff' }}
+                onClick={() => setFeedSource(feedSource === f.source ? '' : f.source)}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e' }} />
+                  <span style={{ fontSize: '12px', fontWeight: '700', color: '#1a202c' }}>{f.source.replace(/_/g, ' ')}</span>
+                </div>
+                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '24px', fontWeight: '800', color: '#1a202c' }}>{f.count_7d}</div>
+                <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '600' }}>entries (7d)</div>
+                <div style={{ fontSize: '10px', color: '#a0aec0', marginTop: '4px' }}>Last update: {timeAgo(f.last_update)}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Ingestion rate chart */}
+          {cyberTimeline.length > 0 && (() => {
+            const filled = fillDates(cyberTimeline, 30)
+            return (
+              <div style={{ borderBottom: '1px solid #e2e8f0', padding: '8px 12px' }}>
+                <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '700', marginBottom: '4px' }}>Ingestion Rate (30d)</div>
+                <div style={{ height: '80px' }}>
+                  <ResponsiveContainer>
+                    <AreaChart data={filled}>
+                      <XAxis dataKey="date" tick={{ fontSize: 7 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 8)} />
+                      <YAxis tick={{ fontSize: 7 }} width={25} allowDecimals={false} />
+                      <RTooltip contentStyle={{ fontSize: '10px' }} labelFormatter={d => d} />
+                      <Area type="monotone" dataKey="total" fill="#6b46c1" stroke="#6b46c1" fillOpacity={0.15} name="Total" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )
+          })()}
+
           <div style={s.filterRow}>
             <span style={{ fontSize: '9px', fontWeight: '700', color: '#4a5568', textTransform: 'uppercase' }}>Source:</span>
             <select style={s.filterInput} value={feedSource} onChange={e => setFeedSource(e.target.value)}>
@@ -628,21 +988,6 @@ export default function CyberPage() {
               {(feeds.feed_health || []).map(f => <option key={f.source} value={f.source}>{f.source} ({f.count_7d})</option>)}
             </select>
             <span style={{ marginLeft: 'auto', fontSize: '10px', color: '#718096' }}>{feedEntries.length} entries</span>
-          </div>
-
-          {/* Feed health cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '1px', borderBottom: '1px solid #e2e8f0' }}>
-            {(feeds.feed_health || []).map((f, i) => (
-              <div key={i} style={{ padding: '10px 14px', background: '#f8f9fa', borderRight: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e' }} />
-                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a202c' }}>{f.source}</span>
-                </div>
-                <div style={{ fontSize: '20px', fontWeight: '700', fontFamily: "'JetBrains Mono', monospace", color: '#1a202c' }}>{f.count_7d}</div>
-                <div style={{ fontSize: '8px', color: '#718096', textTransform: 'uppercase' }}>entries (7d)</div>
-                <div style={{ fontSize: '9px', color: '#a0aec0', marginTop: '2px' }}>Last: {timeAgo(f.last_update)} ago</div>
-              </div>
-            ))}
           </div>
 
           {/* Feed entries */}
@@ -680,150 +1025,6 @@ export default function CyberPage() {
           </table>
         </div>
       )}
-
-      {/* RANSOMWARE */}
-      {tab === 3 && (
-        <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
-          {/* Summary strip */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #dd6b20' }}>
-              <div style={s.cardTitle}>Total Attacks (90d)</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '28px', fontWeight: '700', color: '#dd6b20' }}>{ransomware?.total || 0}</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #c53030' }}>
-              <div style={s.cardTitle}>Active Groups</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '28px', fontWeight: '700', color: '#c53030' }}>{ransomware?.top_groups?.length || 0}</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #975a16' }}>
-              <div style={s.cardTitle}>Top Operator</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '18px', fontWeight: '700', color: '#975a16' }}>{ransomware?.top_groups?.[0]?.group || '-'}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>{ransomware?.top_groups?.[0]?.count || 0} victims</div>
-            </div>
-            <div style={{ ...s.sideCard, borderLeft: '3px solid #6b46c1' }}>
-              <div style={s.cardTitle}>Ransomware Operators</div>
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '28px', fontWeight: '700', color: '#6b46c1' }}>{ransomwareActors.length}</div>
-              <div style={{ fontSize: '10px', color: '#718096' }}>tracked in database</div>
-            </div>
-          </div>
-
-          {/* Activity by threat actor */}
-          {(ransomware?.daily?.length || 0) > 0 && (() => {
-            const groups = ransomware.daily_groups || []
-            const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
-            const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
-            const filled = fillDates(ransomware.daily, 90)
-            return (
-            <div style={{ ...s.sideCard, marginBottom: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Attack Activity by Group (90d)</div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {allKeys.map((g, i) => (
-                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096' }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: grpColors[i] || '#a0aec0' }} />
-                      {g}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div style={{ height: '180px' }}>
-                <ResponsiveContainer>
-                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 12)} />
-                    <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
-                    {allKeys.map((g, i) => (
-                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            )
-          })()}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '16px' }}>
-            {/* Top groups */}
-            <div style={s.sideCard}>
-              <div style={s.cardTitle}>Most Active Ransomware Groups</div>
-              {(ransomware?.top_groups || []).map((g, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 0', borderBottom: '1px solid #f1f3f5' }}>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#a0aec0', width: '14px' }}>{i + 1}</span>
-                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a202c', flex: 1 }}>{g.group}</span>
-                  <div style={{ width: '60px', height: '10px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${Math.min(100, (g.count / (ransomware.top_groups[0]?.count || 1)) * 100)}%`, background: '#dd6b20', borderRadius: '2px' }} />
-                  </div>
-                  <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#dd6b20', fontWeight: '700', width: '25px', textAlign: 'right' }}>{g.count}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Recent attacks */}
-            <div style={s.sideCard}>
-              <div style={s.cardTitle}>Recent Ransomware Victims</div>
-              <table style={s.table}>
-                <thead>
-                  <tr>
-                    <th style={s.th}>Victim</th>
-                    <th style={s.th}>Ransomware Group</th>
-                    <th style={s.th}>Sector</th>
-                    <th style={s.th}>Country</th>
-                    <th style={s.th}>Discovered</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(ransomware?.attacks || []).map((a, i) => (
-                    <tr key={`rwa-${a.id || i}`}>
-                      <td style={{ ...s.td, fontWeight: '600', color: '#1a202c' }}>
-                        {a.victim || 'Unknown'}
-                        {a.source_url && <a href={a.source_url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: '#2c5282', marginLeft: '4px', fontSize: '8px' }}>↗</a>}
-                      </td>
-                      <td style={s.td}><span style={s.badge('#fffff0', '#975a16')}>{a.group}</span></td>
-                      <td style={{ ...s.td, fontSize: '10px', color: '#718096' }}>{a.sector || '-'}</td>
-                      <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#2c5282', fontWeight: '600' }}>{a.country || '-'}</td>
-                      <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', whiteSpace: 'nowrap' }}>{fmtDate(a.date)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {(!ransomware?.attacks || ransomware.attacks.length === 0) && <div style={{ padding: '20px', textAlign: 'center', color: '#a0aec0', fontSize: '11px' }}>No ransomware data</div>}
-            </div>
-          </div>
-
-          {/* Sector & Country breakdown */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            {(ransomware?.sectors?.length || 0) > 0 && (
-              <div style={s.sideCard}>
-                <div style={s.cardTitle}>Targeted Sectors</div>
-                {ransomware.sectors.map((sec, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
-                    <span style={{ fontSize: '11px', color: '#1a202c', flex: 1, fontWeight: i < 3 ? '700' : '400' }}>{sec.sector}</span>
-                    <div style={{ width: '100px', height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
-                      <div style={{ height: '100%', width: `${Math.min(100, (sec.count / (ransomware.sectors[0]?.count || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
-                    </div>
-                    <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#6b46c1', fontWeight: '700', width: '28px', textAlign: 'right' }}>{sec.count}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {(ransomware?.countries?.length || 0) > 0 && (
-              <div style={s.sideCard}>
-                <div style={s.cardTitle}>Targeted Countries</div>
-                {ransomware.countries.map((co, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
-                    onClick={() => goCountry(co.country)}>
-                    <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{co.country}</span>
-                    <div style={{ flex: 1, height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
-                      <div style={{ height: '100%', width: `${Math.min(100, (co.count / (ransomware.countries[0]?.count || 1)) * 100)}%`, background: '#2c5282', borderRadius: '2px' }} />
-                    </div>
-                    <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', fontWeight: '700', width: '28px', textAlign: 'right' }}>{co.count}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -840,16 +1041,22 @@ const s = {
   statLbl: { fontSize: '8px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px' },
   tabBar: { display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', flexShrink: 0, overflowX: 'auto' },
   tabBtn: { padding: '8px 18px', fontSize: '10px', fontWeight: '700', letterSpacing: '0.5px', cursor: 'pointer', border: 'none', background: 'none', whiteSpace: 'nowrap' },
-  panelHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', position: 'sticky', top: 0, zIndex: 1 },
-  panelTitle: { fontSize: '10px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600' },
-  panelCount: { fontSize: '9px', color: '#718096', fontFamily: "'JetBrains Mono', monospace" },
+  panel: { border: '1px solid #e2e8f0', borderRadius: '4px', background: '#ffffff', overflow: 'hidden' },
+  panelHeader: { fontSize: '10px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700', padding: '8px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa' },
+  panelLink: { background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px', fontWeight: '600' },
+  statCell: { textAlign: 'center', padding: '10px 8px', borderRight: '1px solid #e2e8f0', cursor: 'pointer' },
+  statCellVal: { fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: '800' },
+  statCellLbl: { fontSize: '8px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600', marginTop: '2px' },
   filterRow: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', flexShrink: 0 },
   filterInput: { background: '#f1f3f5', border: '1px solid #e2e8f0', borderRadius: '2px', color: '#4a5568', padding: '4px 8px', fontSize: '11px', outline: 'none' },
-  threatRow: { display: 'flex', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #f1f3f5', alignItems: 'flex-start' },
   badge: (bg, fg) => ({ fontSize: '8px', padding: '1px 5px', borderRadius: '2px', fontWeight: '600', textTransform: 'uppercase', background: bg, color: fg, display: 'inline-block' }),
   sideCard: { border: '1px solid #e2e8f0', borderRadius: '4px', padding: '12px', background: '#fafbfc', marginBottom: '12px' },
   cardTitle: { fontSize: '9px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700', marginBottom: '8px' },
-  detailLabel: { fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600', marginBottom: '4px' },
+  detailLabel: { fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600', marginBottom: '6px' },
+  detailRow: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' },
+  detailKey: { fontSize: '10px', color: '#718096', minWidth: '80px', flexShrink: 0 },
+  detailValue: { fontSize: '11px', color: '#1a202c', fontFamily: "'JetBrains Mono', monospace" },
+  emptyState: { padding: '16px 12px', fontSize: '11px', color: '#a0aec0', textAlign: 'center' },
   table: { width: '100%', borderCollapse: 'collapse' },
   th: { textAlign: 'left', padding: '8px 12px', fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', position: 'sticky', top: 0, zIndex: 1 },
   td: { padding: '6px 12px', fontSize: '11px', borderBottom: '1px solid #f1f3f5', verticalAlign: 'top', color: '#4a5568' },
