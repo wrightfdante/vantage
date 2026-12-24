@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1520">
+<title>VANTAGE Data Pipeline</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0c0e14;
+    color: #c8cdd8;
+    font-family: 'Inter', -apple-system, sans-serif;
+    padding: 48px 56px;
+    min-width: 1520px;
+  }
+
+  .header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 40px;
+  }
+  .header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    color: #e8ecf4;
+    letter-spacing: -0.5px;
+  }
+  .header .sub {
+    font-size: 14px;
+    color: #6b7280;
+    font-weight: 400;
+  }
+
+  .pipeline {
+    display: grid;
+    grid-template-columns: 270px 28px 260px 28px 290px 28px 260px 28px 200px;
+    align-items: start;
+    gap: 0;
+  }
+
+  .stage {
+    background: #141720;
+    border: 1px solid #1e2330;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .stage-header {
+    padding: 14px 18px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .stage-header .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .s-ingest .stage-header { background: #1a1d2e; color: #7c9af2; }
+  .s-ingest .dot { background: #5b7de8; }
+  .s-nlp .stage-header { background: #1a2420; color: #6dd4a0; }
+  .s-nlp .dot { background: #3dbf7a; }
+  .s-ml .stage-header { background: #251c1e; color: #e89a6c; }
+  .s-ml .dot { background: #d4784a; }
+  .s-correlate .stage-header { background: #231a2a; color: #b88cdb; }
+  .s-correlate .dot { background: #9b6cc4; }
+  .s-output .stage-header { background: #1a2228; color: #6cb8d4; }
+  .s-output .dot { background: #4a9cbd; }
+
+  .stage-body {
+    padding: 6px 0;
+  }
+
+  .item {
+    padding: 9px 18px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid #1a1e2a;
+  }
+  .item:last-child { border-bottom: none; }
+
+  .item-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: #d0d5e0;
+  }
+  .item-detail {
+    font-size: 11px;
+    font-family: 'JetBrains Mono', monospace;
+    color: #555d6e;
+    white-space: nowrap;
+  }
+
+  .item-sub {
+    padding: 2px 18px 8px 18px;
+    font-size: 11px;
+    color: #4a5168;
+    line-height: 1.5;
+  }
+
+  .group-label {
+    padding: 10px 18px 4px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #3d4458;
+  }
+
+  .arrow-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 80px;
+  }
+  .arrow-col svg {
+    display: block;
+  }
+
+  .schedule {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 1px;
+    background: #1a1e2a;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .sched-item {
+    background: #141720;
+    padding: 16px 20px;
+    text-align: center;
+  }
+  .sched-interval {
+    font-size: 22px;
+    font-weight: 700;
+    color: #e0e4ec;
+    margin-bottom: 2px;
+  }
+  .sched-unit {
+    font-size: 11px;
+    font-weight: 500;
+    color: #555d6e;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 10px;
+  }
+  .sched-jobs {
+    font-size: 11px;
+    color: #6b7280;
+    line-height: 1.6;
+  }
+  .sched-jobs span {
+    display: block;
+  }
+
+  .footer {
+    margin-top: 32px;
+    display: flex;
+    gap: 24px;
+    align-items: center;
+  }
+  .stat {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .stat-num {
+    font-size: 20px;
+    font-weight: 700;
+    color: #e0e4ec;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .stat-label {
+    font-size: 12px;
+    color: #555d6e;
+  }
+  .stat-sep {
+    width: 1px;
+    height: 20px;
+    background: #1e2330;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>VANTAGE</h1>
+  <span class="sub">Data Pipeline Architecture</span>
+</div>
+
+<div class="pipeline">
+
+  <!-- INGEST -->
+  <div class="stage s-ingest">
+    <div class="stage-header"><span class="dot"></span>Ingest</div>
+    <div class="stage-body">
+      <div class="group-label">News</div>
+      <div class="item">
+        <span class="item-name">RSS Feeds</span>
+        <span class="item-detail">90+ sources</span>
+      </div>
+      <div class="item">
+        <span class="item-name">Google News</span>
+        <span class="item-detail">80+ queries</span>
+      </div>
+      <div class="group-label">Structured</div>
+      <div class="item">
+        <span class="item-name">GDELT v2</span>
+        <span class="item-detail">CAMEO coded</span>
+      </div>
+      <div class="item">
+        <span class="item-name">World Bank</span>
+        <span class="item-detail">170+ countries</span>
+      </div>
+      <div class="item">
+        <span class="item-name">Yahoo Finance</span>
+        <span class="item-detail">28 indices</span>
+      </div>
+      <div class="item">
+        <span class="item-name">ACLED / UCDP</span>
+        <span class="item-detail">conflict events</span>
+      </div>
+      <div class="group-label">Threat Intel</div>
+      <div class="item">
+        <span class="item-name">CISA KEV + NVD</span>
+        <span class="item-detail">CVEs</span>
+      </div>
+      <div class="item">
+        <span class="item-name">abuse.ch / MITRE</span>
+        <span class="item-detail">IOCs + TTPs</span>
+      </div>
+      <div class="item">
+        <span class="item-name">ransomware.live</span>
+        <span class="item-detail">groups + victims</span>
+      </div>
+      <div class="group-label">Sanctions</div>
+      <div class="item">
+        <span class="item-name">OFAC / EU / UN</span>
+        <span class="item-detail">29k+ entities</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Arrow -->
+  <div class="arrow-col">
+    <svg width="32" height="24" viewBox="0 0 32 24"><path d="M4 12h20m0 0l-6-5m6 5l-6 5" stroke="#2a3040" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- NLP -->
+  <div class="stage s-nlp">
+    <div class="stage-header"><span class="dot"></span>NLP Extraction</div>
+    <div class="stage-body">
+      <div class="item">
+        <span class="item-name">Named Entity Recognition</span>
+      </div>
+      <div class="item-sub">spaCy en_core_web_sm &mdash; people, orgs, locations</div>
+      <div class="item">
+        <span class="item-name">Sentiment Analysis</span>
+      </div>
+      <div class="item-sub">DistilBERT SST-2 &mdash; score &amp; magnitude per article</div>
+      <div class="item">
+        <span class="item-name">Semantic Embeddings</span>
+      </div>
+      <div class="item-sub">all-MiniLM-L6-v2 &mdash; 384-dim vectors for similarity</div>
+      <div class="item">
+        <span class="item-name">Event Classification</span>
+      </div>
+      <div class="item-sub">conflict &middot; cooperation &middot; cyber &middot; election &middot; terrorism &middot; diplomatic &middot; economic</div>
+      <div class="item">
+        <span class="item-name">Entity Resolution</span>
+      </div>
+      <div class="item-sub">Fuzzy dedup via name + cosine similarity (0.85 threshold)</div>
+    </div>
+  </div>
+
+  <!-- Arrow -->
+  <div class="arrow-col">
+    <svg width="32" height="24" viewBox="0 0 32 24"><path d="M4 12h20m0 0l-6-5m6 5l-6 5" stroke="#2a3040" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- ML -->
+  <div class="stage s-ml">
+    <div class="stage-header"><span class="dot"></span>ML Analysis</div>
+    <div class="stage-body">
+      <div class="item">
+        <span class="item-name">Bilateral Tension Index</span>
+      </div>
+      <div class="item-sub">Weighted: CAMEO 30% &middot; Goldstein 25% &middot; sentiment 20% &middot; conflict 15% &middot; sanctions 10%</div>
+      <div class="item">
+        <span class="item-name">Escalation Detection</span>
+      </div>
+      <div class="item-sub">60-day CAMEO event sequences &rarr; escalating / de-escalating / volatile</div>
+      <div class="item">
+        <span class="item-name">Anomaly Detection</span>
+      </div>
+      <div class="item-sub">Z-score baselines &middot; Goldstein shifts &middot; cyber spikes &middot; IsolationForest multivariate</div>
+      <div class="item">
+        <span class="item-name">Narrative Clustering</span>
+      </div>
+      <div class="item-sub">TF-IDF + agglomerative clustering &mdash; groups converging stories</div>
+      <div class="item">
+        <span class="item-name">Escalation Forecasting</span>
+      </div>
+      <div class="item-sub">Event-sequence extrapolation across country pairs</div>
+    </div>
+  </div>
+
+  <!-- Arrow -->
+  <div class="arrow-col">
+    <svg width="32" height="24" viewBox="0 0 32 24"><path d="M4 12h20m0 0l-6-5m6 5l-6 5" stroke="#2a3040" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- CORRELATE -->
+  <div class="stage s-correlate">
+    <div class="stage-header"><span class="dot"></span>Correlate</div>
+    <div class="stage-body">
+      <div class="item">
+        <span class="item-name">Cross-Domain Analysis</span>
+      </div>
+      <div class="item-sub">13 functions: conflict&harr;cyber &middot; econ&harr;conflict &middot; sanctions&harr;market &middot; trade cascades &middot; media divergence</div>
+      <div class="item">
+        <span class="item-name">Causal Chains</span>
+      </div>
+      <div class="item-sub">Multi-hop tracing: sanctions &rarr; oil disruption &rarr; energy spike &rarr; GDP impact</div>
+      <div class="item">
+        <span class="item-name">Country Risk Profiles</span>
+      </div>
+      <div class="item-sub">Composite scoring across all dimensions for 170+ countries</div>
+      <div class="item">
+        <span class="item-name">Policy Signals</span>
+      </div>
+      <div class="item-sub">Sanctions &middot; trade &middot; military &middot; diplomatic policy extraction from news</div>
+    </div>
+  </div>
+
+  <!-- Arrow -->
+  <div class="arrow-col">
+    <svg width="32" height="24" viewBox="0 0 32 24"><path d="M4 12h20m0 0l-6-5m6 5l-6 5" stroke="#2a3040" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- OUTPUT -->
+  <div class="stage s-output">
+    <div class="stage-header"><span class="dot"></span>Output</div>
+    <div class="stage-body">
+      <div class="item">
+        <span class="item-name">Dashboard</span>
+      </div>
+      <div class="item-sub">6 tabs: overview, intel, compare, security, forecast, policy</div>
+      <div class="item">
+        <span class="item-name">REST API</span>
+      </div>
+      <div class="item-sub">FastAPI with full query access</div>
+      <div class="item">
+        <span class="item-name">Alerts</span>
+      </div>
+      <div class="item-sub">Anomaly and threshold-based alerting</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Schedule -->
+<div class="schedule">
+  <div class="sched-item">
+    <div class="sched-interval">15</div>
+    <div class="sched-unit">minutes</div>
+    <div class="sched-jobs">
+      <span>GDELT events</span>
+      <span>RSS / news feeds</span>
+      <span>Google News</span>
+      <span>Social media</span>
+    </div>
+  </div>
+  <div class="sched-item">
+    <div class="sched-interval">30</div>
+    <div class="sched-unit">minutes</div>
+    <div class="sched-jobs">
+      <span>NLP processing</span>
+      <span>Anomaly detection</span>
+      <span>Narrative clustering</span>
+      <span>Correlation discovery</span>
+    </div>
+  </div>
+  <div class="sched-item">
+    <div class="sched-interval">1</div>
+    <div class="sched-unit">hour</div>
+    <div class="sched-jobs">
+      <span>Market data</span>
+      <span>Cyber feeds</span>
+      <span>Country profiles</span>
+      <span>Entity extraction</span>
+    </div>
+  </div>
+  <div class="sched-item">
+    <div class="sched-interval">2</div>
+    <div class="sched-unit">hours</div>
+    <div class="sched-jobs">
+      <span>ML analysis (14 stages)</span>
+      <span>Escalation detection</span>
+      <span>Cyber intelligence</span>
+      <span>Policy extraction</span>
+    </div>
+  </div>
+  <div class="sched-item">
+    <div class="sched-interval">24</div>
+    <div class="sched-unit">hours</div>
+    <div class="sched-jobs">
+      <span>Economic indicators</span>
+      <span>Conflict data</span>
+      <span>Sanctions lists</span>
+      <span>Entity enrichment</span>
+    </div>
+  </div>
+  <div class="sched-item">
+    <div class="sched-interval">7</div>
+    <div class="sched-unit">days</div>
+    <div class="sched-jobs">
+      <span>Trade data</span>
+      <span>&nbsp;</span>
+      <span>&nbsp;</span>
+      <span>&nbsp;</span>
+    </div>
+  </div>
+</div>
+
+<div class="footer">
+  <div class="stat"><span class="stat-num">27</span><span class="stat-label">scheduled jobs</span></div>
+  <div class="stat-sep"></div>
+  <div class="stat"><span class="stat-num">34</span><span class="stat-label">database tables</span></div>
+  <div class="stat-sep"></div>
+  <div class="stat"><span class="stat-num">90+</span><span class="stat-label">RSS feeds</span></div>
+  <div class="stat-sep"></div>
+  <div class="stat"><span class="stat-num">170+</span><span class="stat-label">countries tracked</span></div>
+  <div class="stat-sep"></div>
+  <div class="stat"><span class="stat-num">13</span><span class="stat-label">correlation functions</span></div>
+  <div class="stat-sep"></div>
+  <div class="stat"><span class="stat-num">29k+</span><span class="stat-label">sanctions entities</span></div>
+</div>
+
+</body>
+</html>

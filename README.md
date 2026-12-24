@@ -110,58 +110,7 @@ BBC, Al Jazeera, France24, DW, Global Times, SCMP, TASS, Anadolu Agency, Middle 
 
 ## Data pipeline
 
-```mermaid
-flowchart LR
-    subgraph SRC["Sources"]
-        direction TB
-        NEWS["90+ RSS / Google News<br/><sub>every 15 min</sub>"]
-        GDELT["GDELT v2<br/><sub>every 15 min</sub>"]
-        CYBER["CISA KEV · abuse.ch<br/>MITRE ATT&CK · NVD<br/>ransomware.live<br/><sub>every 1-6 hrs</sub>"]
-        ECON["World Bank · Yahoo Finance<br/>FRED commodities<br/><sub>every 1-24 hrs</sub>"]
-        CONFLICT["ACLED · UCDP<br/><sub>daily</sub>"]
-        SANCTIONS["OFAC · EU · UN<br/><sub>daily</sub>"]
-    end
-
-    subgraph NLP["NLP Extraction"]
-        direction TB
-        NER["spaCy NER<br/><sub>people · orgs · locations</sub>"]
-        SENT["DistilBERT Sentiment<br/><sub>score · magnitude</sub>"]
-        EMB["sentence-transformers<br/><sub>384-dim embeddings</sub>"]
-        EVTYPE["Event Classification<br/><sub>conflict · cyber · diplomatic ...</sub>"]
-    end
-
-    subgraph ML["ML Analysis <sub>every 2 hrs</sub>"]
-        direction TB
-        RESOLVE["Entity Resolution<br/><sub>fuzzy dedup · embedding match</sub>"]
-        CLUSTER["Narrative Clustering<br/><sub>TF-IDF · agglomerative</sub>"]
-        TENSION["Bilateral Tension Index<br/><sub>CAMEO · Goldstein · sentiment</sub>"]
-        ESCALATION["Escalation Detection<br/><sub>60-day event sequences</sub>"]
-        ANOMALY["Anomaly Detection<br/><sub>z-score · IsolationForest</sub>"]
-    end
-
-    subgraph CORRELATE["Cross-Domain Correlation"]
-        direction TB
-        XDOMAIN["13 correlation functions<br/><sub>conflict↔cyber · econ↔conflict<br/>sanctions↔market · cascade chains</sub>"]
-        PROFILES["Country Risk Profiles<br/><sub>composite scoring · 170+ countries</sub>"]
-        CAUSAL["Causal Chain Discovery<br/><sub>multi-hop interdependency tracing</sub>"]
-    end
-
-    SRC --> NLP --> ML --> CORRELATE
-    CORRELATE --> DASH["Dashboard<br/>+ REST API"]
-```
-
-```
-Schedule overview
-─────────────────────────────────────────────────────
- 15 min    GDELT events · RSS/news feeds · Google News · social media
- 30 min    NLP processing · anomaly detection · narrative clustering
-  1 hr     markets · cyber feeds · country profiles · correlation
-  2 hrs    ML analysis · entity resolution · escalation detection
-                cyber intel · policy extraction · geopolitical intel
-  daily    economic data · conflict data · sanctions · entity enrichment
-  weekly   trade data
-─────────────────────────────────────────────────────
-```
+![Data Pipeline](docs/pipeline.png)
 
 ## Dashboard
 
