@@ -24,6 +24,14 @@ Thumbs.db
 *.swp
 *.swo
 
+# Dev/debug artifacts
+/bilateral*.json
+/es_tmp.json
+/fc_tmp.json
+/geonet.json
+/narr.json
+/take-screenshot*.mjs
+
 # Docker
 docker-compose.override.yml
 pgdata/

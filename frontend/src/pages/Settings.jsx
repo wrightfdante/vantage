@@ -83,7 +83,7 @@ const s = {
 
 export default function SettingsPage() {
   const navigate = useNavigate()
-  const { user, authFetch, isAdmin, logout } = useAuth()
+  const { user, isAdmin, logout } = useAuth()
   const [tab, setTab] = useState('api_keys')
   const [settings, setSettings] = useState(null)
   const [dirty, setDirty] = useState({})
@@ -95,9 +95,9 @@ export default function SettingsPage() {
   const [status, setStatus] = useState(null)
 
   useEffect(() => {
-    authFetch('/api/settings').then(r => r.json()).then(setSettings)
-    authFetch('/api/settings/status').then(r => r.json()).then(setStatus)
-    if (isAdmin) authFetch('/api/auth/users').then(r => r.json()).then(setUsers)
+    fetch('/api/settings').then(r => r.json()).then(setSettings)
+    fetch('/api/settings/status').then(r => r.json()).then(setStatus)
+    if (isAdmin) fetch('/api/auth/users').then(r => r.json()).then(setUsers)
   }, [])
 
   const showToast = msg => { setToast(msg); setTimeout(() => setToast(''), 3000) }
@@ -118,21 +118,21 @@ export default function SettingsPage() {
   const saveSettings = async () => {
     const items = Object.entries(dirty).map(([key, value]) => ({ key, value }))
     if (!items.length) return
-    const r = await authFetch('/api/settings', {
+    const r = await fetch('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ settings: items }),
     })
     if (r.ok) {
       setDirty({})
-      const fresh = await authFetch('/api/settings').then(r => r.json())
+      const fresh = await fetch('/api/settings').then(r => r.json())
       setSettings(fresh)
       showToast('Settings saved')
     }
   }
 
   const addUser = async () => {
-    const r = await authFetch('/api/auth/users', {
+    const r = await fetch('/api/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newUser),
@@ -150,7 +150,7 @@ export default function SettingsPage() {
   }
 
   const toggleActive = async (uid, active) => {
-    await authFetch(`/api/auth/users/${uid}`, {
+    await fetch(`/api/auth/users/${uid}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ is_active: !active }),
@@ -160,12 +160,12 @@ export default function SettingsPage() {
 
   const deleteUser = async uid => {
     if (!confirm('Delete this user?')) return
-    const r = await authFetch(`/api/auth/users/${uid}`, { method: 'DELETE' })
+    const r = await fetch(`/api/auth/users/${uid}`, { method: 'DELETE' })
     if (r.ok) setUsers(prev => prev.filter(u => u.id !== uid))
   }
 
   const resetPw = async uid => {
-    const r = await authFetch(`/api/auth/users/${uid}/reset-password`, { method: 'POST' })
+    const r = await fetch(`/api/auth/users/${uid}/reset-password`, { method: 'POST' })
     if (r.ok) {
       const data = await r.json()
       showToast(`Password reset to: ${data.temporary_password}`)
@@ -174,7 +174,7 @@ export default function SettingsPage() {
 
   const changePw = async () => {
     if (pwForm.new_pw !== pwForm.confirm) { showToast('Passwords do not match'); return }
-    const r = await authFetch('/api/auth/me/password', {
+    const r = await fetch('/api/auth/me/password', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ current_password: pwForm.current, new_password: pwForm.new_pw }),
