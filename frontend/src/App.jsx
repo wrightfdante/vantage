@@ -130,7 +130,6 @@ export default function App() {
   const [sparklines, setSparklines] = useState(null)
   const [categories, setCategories] = useState(null)
   const [situations, setSituations] = useState([])
-  const [correlations, setCorrelations] = useState([])
   const [politicalOverview, setPoliticalOverview] = useState(null)
   const [compoundRisks, setCompoundRisks] = useState([])
   const [escalation, setEscalation] = useState([])
@@ -183,14 +182,14 @@ export default function App() {
       safeJson(fetch('/api/stats/sparklines')),
       safeJson(fetch('/api/explore/categories')),
       safeJson(fetch('/api/explore/situations')),
-      safeJson(fetch('/api/correlations?limit=20')),
+      Promise.resolve(null),
       safeJson(fetch('/api/political/overview')),
       safeJson(fetch('/api/compound-risks')),
       safeJson(fetch('/api/analysis/escalation-forecast')),
       safeJson(fetch('/api/analysis/commodity-prices?days=1')),
     ])
 
-    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, corr, pol, cr, esc, mkt] = results
+    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, , pol, cr, esc, mkt] = results
     if (d) setDashboard(d)
     setAlerts(ensureArray(a))
     setThreats(ensureArray(t))
@@ -203,7 +202,6 @@ export default function App() {
     if (sp) setSparklines(sp)
     if (cat) setCategories(cat)
     if (sit) setSituations(sit)
-    if (corr) setCorrelations(corr)
     if (pol) setPoliticalOverview(pol)
     if (cr) setCompoundRisks(cr)
     if (esc) setEscalation(esc)
@@ -820,82 +818,22 @@ export default function App() {
             </div>
           </div>
 
-          {/* ML Correlations — compact preview */}
-          <div style={s.sidePanel}>
-            <div style={s.sidePanelHead}>
-              <span style={s.panelTitle}>ML Correlations</span>
-              <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#2c5282', cursor: 'pointer', fontWeight: '600' }}
-                onClick={() => navigate('/analysis')}>VIEW ALL</button>
-            </div>
-            <div style={{ overflow: 'auto', maxHeight: '300px' }}>
-              {correlations.length === 0 && (
-                <div style={{ padding: '12px', fontSize: '10px', color: '#a0aec0', textAlign: 'center' }}>
-                  Relationship analysis running...
-                </div>
-              )}
-              {correlations.slice(0, 8).map((c, i) => {
-                const domainColors = {
-                  cyber: '#6b46c1', economic: '#975a16', geopolitical: '#c53030',
-                  financial: '#2c5282', conflict: '#e53e3e', sanctions: '#dd6b20',
-                  media: '#38a169', trade: '#2b6cb0', political: '#805ad5',
-                }
-                return (
-                  <div key={`corr-${c.id || i}-${i}`} style={{
-                    padding: '5px 10px', borderBottom: '1px solid #f1f3f5',
-                    borderLeft: `2px solid ${domainColors[c.domain_a] || '#4a5568'}`,
-                    cursor: 'pointer',
-                  }}
-                    onClick={() => {
-                      const params = new URLSearchParams({ tab: 'intelligence' })
-                      if (c.country_code) params.set('country', c.country_code)
-                      if (c.correlation_type) params.set('type', c.correlation_type)
-                      navigate(`/analysis?${params}`)
-                    }}>
-                    <div style={{ display: 'flex', gap: '4px', marginBottom: '2px', alignItems: 'center' }}>
-                      <span style={{ fontSize: '7px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600',
-                        textTransform: 'uppercase', background: '#ebf8ff', color: domainColors[c.domain_a] || '#2b6cb0'
-                      }}>{c.domain_a}</span>
-                      <span style={{ fontSize: '8px', color: '#a0aec0' }}>&harr;</span>
-                      <span style={{ fontSize: '7px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600',
-                        textTransform: 'uppercase', background: '#ebf8ff', color: domainColors[c.domain_b] || '#2b6cb0'
-                      }}>{c.domain_b}</span>
-                      {c.country_code && <span style={{ fontSize: '8px', fontFamily: 'monospace', color: '#2c5282', marginLeft: 'auto' }}>{c.country_code}</span>}
-                    </div>
-                    <div style={{ fontSize: '9px', color: '#1a202c', lineHeight: '1.3' }}>{c.description}</div>
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '2px', fontSize: '8px', color: '#a0aec0' }}>
-                      <span>Strength: <span style={{ fontFamily: 'monospace', color: (c.strength || 0) >= 0.7 ? '#e53e3e' : '#718096' }}>{((c.strength || 0) * 100).toFixed(0)}%</span></span>
-                      <span>Confidence: <span style={{ fontFamily: 'monospace' }}>{((c.confidence || 0) * 100).toFixed(0)}%</span></span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Political Intelligence */}
-          {politicalOverview && (
+          {/* Key Political Signals — compact, no duplication with stat bar */}
+          {politicalOverview && (politicalOverview.upcoming_elections > 0 || politicalOverview.recent_political_events > 0) && (
             <div style={s.sidePanel}>
               <div style={s.sidePanelHead}>
-                <span style={s.panelTitle}>Political Intelligence</span>
-                <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#2c5282', cursor: 'pointer' }}
+                <span style={s.panelTitle}>Political Signals</span>
+                <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#2c5282', cursor: 'pointer', fontWeight: '600' }}
                   onClick={() => navigate('/actors')}>VIEW ALL</button>
               </div>
-              <div style={{ padding: '8px 12px' }}>
+              <div style={{ display: 'flex', borderBottom: '1px solid #f1f3f5' }}>
                 {[
-                  { label: 'Leaders Tracked', val: politicalOverview.leaders_tracked || 0, color: '#2c5282' },
                   { label: 'Upcoming Elections', val: politicalOverview.upcoming_elections || 0, color: '#d69e2e' },
                   { label: 'Political Events (7d)', val: politicalOverview.recent_political_events || 0, color: '#c53030' },
-                  { label: 'Active Conflicts', val: conflicts.length, color: '#e53e3e' },
-                  { label: 'Active Sanctions', val: stats.active_sanctions || 0, color: '#975a16' },
                 ].map(d => (
-                  <div key={d.label} style={{
-                    display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0',
-                    borderBottom: '1px solid #f1f3f5',
-                  }}>
-                    <span style={{ fontSize: '10px', color: '#718096', flex: 1 }}>{d.label}</span>
-                    <span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: '600', color: d.color }}>
-                      {fmtNum(d.val)}
-                    </span>
+                  <div key={d.label} style={{ flex: 1, padding: '8px 12px', textAlign: 'center', borderRight: '1px solid #f1f3f5' }}>
+                    <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '16px', fontWeight: '700', color: d.color }}>{d.val}</div>
+                    <div style={{ fontSize: '8px', color: '#a0aec0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{d.label}</div>
                   </div>
                 ))}
               </div>
