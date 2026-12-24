@@ -1155,6 +1155,7 @@ def extract_trending_topics(days: int = 7, top_n: int = 30) -> list[dict[str, An
             db.query(NewsArticle)
             .filter(NewsArticle.published_at >= recent_start)
             .order_by(NewsArticle.published_at.desc())
+            .limit(2000)
             .all()
         )
         prev_articles = (
@@ -1163,6 +1164,8 @@ def extract_trending_topics(days: int = 7, top_n: int = 30) -> list[dict[str, An
                 NewsArticle.published_at >= prev_start,
                 NewsArticle.published_at < recent_start,
             )
+            .order_by(NewsArticle.published_at.desc())
+            .limit(2000)
             .all()
         )
 
@@ -1879,8 +1882,10 @@ def forecast_escalation(
                 SUM(CASE WHEN na.sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
                 SUM(CASE WHEN na.event_type IN ('conflict','terrorism','protest','cyber_attack') THEN 1 ELSE 0 END) AS conflict_count
             FROM news_articles na,
-                 LATERAL jsonb_array_elements_text(na.country_codes) AS cc(code)
+                 LATERAL json_array_elements_text(na.country_codes) AS cc(code)
             WHERE na.published_at >= :start
+              AND na.country_codes IS NOT NULL
+              AND json_typeof(na.country_codes) = 'array'
               AND cc.code IS NOT NULL
               AND LENGTH(cc.code) = 3
             GROUP BY cc.code
@@ -1899,7 +1904,8 @@ def forecast_escalation(
             FROM news_articles na
             WHERE na.published_at >= :start
               AND na.pressure_tags IS NOT NULL
-              AND jsonb_array_length(na.pressure_tags) > 0
+              AND na.pressure_tags::text != '[]'
+              AND na.pressure_tags::text != 'null'
         """), {"start": lookback_start}).fetchall()
         for row in pressure_rows:
             cc_list = row[0] or []
