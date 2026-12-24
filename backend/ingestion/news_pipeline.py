@@ -140,13 +140,8 @@ FEEDS = [
     {"url": "https://feeds.nbcnews.com/nbcnews/public/world", "name": "NBC World", "category": "general"},
     {"url": "https://feeds.foxnews.com/foxnews/world", "name": "Fox World", "category": "general"},
     {"url": "https://www.axios.com/feeds/feed.rss", "name": "Axios", "category": "general"},
-    {"url": "https://news.yahoo.com/rss/world", "name": "Yahoo World", "category": "general"},
-    {"url": "https://www.business-standard.com/rss/international-news-10701.rss", "name": "Business Standard", "category": "general"},
-    {"url": "https://www.livemint.com/rss/world", "name": "Mint World", "category": "general"},
-    {"url": "https://english.kyodonews.net/rss/all.xml", "name": "Kyodo News", "category": "general"},
     {"url": "https://www.taipeitimes.com/xml/index.rss", "name": "Taipei Times", "category": "general"},
     {"url": "https://www.koreatimes.co.kr/www/rss/world.xml", "name": "Korea Times", "category": "general"},
-    {"url": "https://www.irna.ir/en/rss", "name": "IRNA", "category": "general"},
     # === Google News topic feeds (high volume) ===
     {"url": "https://news.google.com/rss/topics/CAAqIQgKIhtDQkFTRGdvSUwyMHZNREU0ZERFU0FtVnVLQUFQAQ", "name": "Google News Conflict", "category": "conflict"},
     {"url": "https://news.google.com/rss/search?q=economy+geopolitics&hl=en-US&gl=US&ceid=US:en", "name": "Google News Economy", "category": "finance"},
@@ -1617,6 +1612,16 @@ _ENTITY_CANONICAL: dict[str, str] = {
 }
 
 
+_valid_country_codes: set[str] | None = None
+
+def _get_valid_country_codes(db: Session) -> set[str]:
+    global _valid_country_codes
+    if _valid_country_codes is None:
+        from backend.models.models import Country
+        _valid_country_codes = {c.code for c in db.query(Country.code).all()}
+    return _valid_country_codes
+
+
 def _create_entities_from_article(article: NewsArticle, db: Session) -> int:
     """Create or update Entity records from an article's extracted entities."""
     extracted = article.entities_extracted
@@ -1626,6 +1631,7 @@ def _create_entities_from_article(article: NewsArticle, db: Session) -> int:
     now = datetime.now(timezone.utc)
     created = 0
     seen: set[tuple[str, str]] = set()
+    valid_codes = _get_valid_country_codes(db)
 
     for ent_data in extracted:
         if not isinstance(ent_data, dict):
@@ -1663,7 +1669,9 @@ def _create_entities_from_article(article: NewsArticle, db: Session) -> int:
                 if clean in US_STATE_NAMES:
                     country_code = "USA"
                 else:
-                    country_code = COUNTRY_NAME_MAP.get(clean) or CITY_TO_COUNTRY.get(clean)
+                    cc = COUNTRY_NAME_MAP.get(clean) or CITY_TO_COUNTRY.get(clean)
+                    if cc and cc in valid_codes:
+                        country_code = cc
             new_entity = Entity(
                 name=text,
                 entity_type=entity_type,

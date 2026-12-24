@@ -451,7 +451,7 @@ def compute_economic_stress_index() -> list[dict[str, Any]]:
             sanc_signal = sanctions_pressure.get(cc, 0)
 
             # Market performance: negative returns = stress
-            mkt_ret = market_perf.get(cc, 0)
+            mkt_ret = market_perf.get(cc, 0) or 0
             market_signal = max(0, min(1.0, (-mkt_ret) / 2.0))
 
             stress_score = (

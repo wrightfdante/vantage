@@ -11,7 +11,7 @@ class NewsArticle(Base):
     __tablename__ = "news_articles"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    source_feed = Column(String(100), nullable=False)
+    source_feed = Column(String(500), nullable=False)
     source_name = Column(String(255), nullable=False)
     source_url = Column(Text, nullable=False)
     title = Column(String(1000), nullable=False)
