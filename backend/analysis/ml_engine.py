@@ -1841,7 +1841,7 @@ def forecast_escalation(
         CONFLICT_CATS = {"armed_conflict", "protest", "terrorism"}
         gdelt_by_country: dict[str, list] = defaultdict(list)
         for ev in events:
-            cc = ev.actor1_country
+            cc = ev.country_code or ev.actor1_country
             if cc and len(cc) == 3:
                 gdelt_by_country[cc].append(ev)
 

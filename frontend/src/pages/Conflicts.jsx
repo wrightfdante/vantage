@@ -1184,7 +1184,7 @@ export default function ConflictsPage() {
               {[
                 { label: 'Total Conflicts', value: totalConflicts, color: '#1a202c' },
                 { label: 'Active Combat', value: activeCombatCount, color: '#c53030' },
-                { label: 'Fatalities', value: fmtNum(totalFatalities), color: '#e53e3e' },
+                { label: 'Total Fatalities', value: fmtNum(totalFatalities), color: '#e53e3e' },
                 { label: 'Displaced', value: fmtNum(totalDisplaced), color: '#975a16' },
                 { label: 'Events (' + daysBack + 'd)', value: fmtNum(allEvents.length), color: '#2c5282' },
                 { label: 'Escalating', value: escalatingCount, color: '#e53e3e', arrow: '\u2191' },

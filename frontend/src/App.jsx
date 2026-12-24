@@ -309,9 +309,9 @@ export default function App() {
             {[
               { key: 'news_articles_7d', label: 'Stories', spark: 'stories', color: '#2c5282', to: '/explore' },
               { key: 'cyber_threats_7d', label: 'Cyber Threats', spark: 'cyber_threats', color: '#6b46c1', to: '/cyber' },
-              { key: 'active_conflicts', label: 'Conflicts', spark: 'conflicts', color: '#dd6b20', warn: true, to: '/conflicts' },
+              { key: 'active_conflicts', label: 'Active Conflicts', spark: 'conflicts', color: '#dd6b20', warn: true, to: '/conflicts' },
               { key: 'events_7d', label: 'Events', spark: 'events', color: '#4a5568', to: '/explore' },
-              { key: '_fatalities', label: 'Fatalities', color: '#9b2c2c', to: '/conflicts' },
+              { key: '_fatalities', label: 'Fatalities (30d)', color: '#9b2c2c', to: '/conflicts' },
               { key: 'active_sanctions', label: 'Sanctions', color: '#975a16', to: '/analysis' },
               { key: 'tracked_actors', label: 'Leaders', color: '#2b6cb0', to: '/actors' },
             ].map((item, idx, arr) => {
@@ -379,14 +379,13 @@ export default function App() {
           {/* Critical alerts banner */}
           {escalation.length > 0 && (() => {
             const escCount = escalation.filter(e => e.trend === 'escalating').length
-            const warCount = escalation.filter(e => e.has_active_conflict).length
             const topEsc = escalation.filter(e => e.trend === 'escalating').slice(0, 5)
             if (escCount === 0) return null
             return (
               <div style={{ padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(90deg, #fff5f5 0%, #fffff0 100%)', display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ fontSize: '8px', fontWeight: '800', color: '#c53030', textTransform: 'uppercase', letterSpacing: '1px', flexShrink: 0 }}>Alerts</span>
                 <span style={{ fontSize: '10px', color: '#c53030', fontWeight: '600' }}>
-                  {escCount} escalating{warCount > 0 ? `, ${warCount} active conflict${warCount > 1 ? 's' : ''}` : ''}
+                  {escCount} escalating, {stats.active_conflicts || 0} active conflicts
                 </span>
                 <div style={{ display: 'flex', gap: '4px', flex: 1, overflow: 'hidden' }}>
                   {topEsc.map(e => (
@@ -670,9 +669,11 @@ export default function App() {
                     resolved: { bg: '#f0fff4', fg: '#276749' },
                   }
                   const sc = statusColors[c.status] || { bg: '#ebf8ff', fg: '#2b6cb0' }
-                  const trendMap = { escalating: { arrow: '↑', color: '#e53e3e' }, stable: { arrow: '→', color: '#d69e2e' }, 'de-escalating': { arrow: '↓', color: '#38a169' } }
-                  const tr = trendMap[c.trend] || { arrow: '-', color: '#4a5568' }
-                  const fmtNum = v => { if (!v) return '-'; if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`; if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`; return String(v) }
+                  const escEntry = escalation.find(e => e.country_code === c.primary_country)
+                  const liveTrend = escEntry?.trend || c.trend
+                  const trendMap = { escalating: { arrow: '↑', color: '#e53e3e' }, elevated: { arrow: '↗', color: '#dd6b20' }, stable: { arrow: '→', color: '#d69e2e' }, 'de-escalating': { arrow: '↓', color: '#38a169' } }
+                  const tr = trendMap[liveTrend] || { arrow: '-', color: '#4a5568' }
+                  const liveFatalities = escEntry?.fatalities || 0
                   return (
                     <div key={`conflict-${c.id || i}-${i}`} style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 12px',
@@ -691,8 +692,9 @@ export default function App() {
                         fontSize: '10px', color: '#1a202c', fontWeight: '600', flex: 1,
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}>{c.name}</span>
-                      <span style={{ fontFamily: 'monospace', fontSize: '9px', color: '#e53e3e' }}>{fmtNum(c.fatalities)}</span>
-                      <span style={{ fontSize: '12px', color: tr.color, fontWeight: '700' }}>{tr.arrow}</span>
+                      <span style={{ fontFamily: 'monospace', fontSize: '9px', color: liveFatalities > 0 ? '#e53e3e' : '#a0aec0' }}
+                        title="30-day fatalities">{liveFatalities > 0 ? fmtNum(liveFatalities) : '-'}</span>
+                      <span style={{ fontSize: '12px', color: tr.color, fontWeight: '700' }} title={liveTrend}>{tr.arrow}</span>
                     </div>
                   )
                 })}
@@ -702,7 +704,7 @@ export default function App() {
             {/* Top Risk Countries */}
             <div style={{ ...s.panel, borderRight: 'none' }}>
               <div style={s.panelHead}>
-                <span style={s.panelTitle}>Risk Assessment</span>
+                <span style={s.panelTitle}>Country Risk Profile</span>
                 <span style={{ fontSize: '9px', color: '#4a5568' }}>{topRisk.length} countries</span>
               </div>
               <div style={s.panelBody}>

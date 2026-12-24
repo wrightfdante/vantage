@@ -74,17 +74,19 @@ def get_dashboard(db: Session = Depends(get_db)):
     top_risk_q = db.query(CountryProfile, Country.name).outerjoin(Country, CountryProfile.country_code == Country.code).order_by(desc(CountryProfile.overall_risk)).limit(10).all()
     top_risk_countries = [(p, name) for p, name in top_risk_q]
 
-    # News article count -- use ingested_at so recently-surfaced older articles count
+    # News article count -- use published_at for accuracy (ingested_at inflates with backfills)
     news_count = 0
     try:
-        news_count = db.query(NewsArticle).filter(NewsArticle.ingested_at >= d7).count()
+        news_count = db.query(NewsArticle).filter(NewsArticle.published_at >= d7).count()
     except Exception:
         pass
 
-    # Active conflict zones
+    # Active conflict zones — count only kinetic conflicts for consistency with /api/conflicts?status=active_combat
     conflict_count = 0
+    escalating_count = 0
     try:
-        conflict_count = db.query(ConflictZone).filter(ConflictZone.status.in_(['active_combat', 'escalating'])).count()
+        conflict_count = db.query(ConflictZone).filter(ConflictZone.status == 'active_combat').count()
+        escalating_count = db.query(ConflictZone).filter(ConflictZone.status == 'escalating').count()
     except Exception:
         pass
 
@@ -112,6 +114,7 @@ def get_dashboard(db: Session = Depends(get_db)):
             "active_correlations": correlation_count,
             "news_articles_7d": news_count,
             "active_conflicts": conflict_count,
+            "escalating_conflicts": escalating_count,
             "active_sanctions": sanction_count,
             "tracked_actors": actor_count,
         },
@@ -123,6 +126,7 @@ def get_dashboard(db: Session = Depends(get_db)):
                 "conflict_risk": p.conflict_risk,
                 "cyber_risk": p.cyber_risk,
                 "economic_risk": p.economic_risk,
+                "political_risk": p.political_risk,
                 "assessment": p.assessment,
             }
             for p, name in top_risk_countries

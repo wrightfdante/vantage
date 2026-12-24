@@ -397,7 +397,7 @@ export default function AnalysisPage() {
         <button style={s.backBtn} onClick={() => navigate('/')}>{'<-'} DASHBOARD</button>
         <span style={{ color: '#e2e8f0' }}>|</span>
         <span style={s.title}>ANALYSIS</span>
-        <span style={s.muted}>{heatmap.length} countries | {conflicts.length} conflicts | {fmtNum(stats.news_articles_7d || 0)} articles (7d)</span>
+        <span style={s.muted}>{heatmap.length} countries | {stats.active_conflicts || 0} active conflicts | {fmtNum(stats.news_articles_7d || 0)} articles (7d)</span>
       </div>
 
       <div style={s.tabs}>
