@@ -537,24 +537,17 @@ async def run_initial_ingestion():
     seed_political_data()
     logger.info("Phase 1 complete: reference data seeded")
 
-    # Phase 2: Fetch all raw data concurrently
+    # Phase 2: Fetch raw data in batches to limit peak memory
     from backend.ingestion.market_data import run_market_ingestion
-    await asyncio.gather(
-        _run_gdelt(),
-        _run_news(),
-        _run_google_news_continuous(),
-        _run_economic(),
-        run_market_ingestion(),
-        _run_fred_data(),
-        _run_conflict(),
-        _run_sanctions(),
-        _run_reliefweb(),
-        _run_social_media(),
-        _run_cyber(),
-        _run_cisa_kev(),
-        _run_trade(),
-        return_exceptions=True,
-    )
+    batches = [
+        [_run_gdelt(), _run_economic(), run_market_ingestion(), _run_fred_data()],
+        [_run_news(), _run_google_news_continuous(), _run_conflict()],
+        [_run_sanctions(), _run_reliefweb(), _run_social_media()],
+        [_run_cyber(), _run_cisa_kev(), _run_trade()],
+    ]
+    for i, batch in enumerate(batches, 1):
+        await asyncio.gather(*batch, return_exceptions=True)
+        logger.info(f"Phase 2 batch {i}/{len(batches)} complete")
     logger.info("Phase 2 complete: all data sources ingested")
 
     # Phase 2b: Historical backfills (sequential to avoid memory spikes)

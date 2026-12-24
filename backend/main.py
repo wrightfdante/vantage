@@ -24,7 +24,7 @@ logging.basicConfig(
 logger = logging.getLogger("vantage")
 
 
-async def _background_ingestion():
+async def _background_ingestion(scheduler):
     try:
         await run_initial_ingestion()
         logger.info("Initial ingestion complete — triggering first analysis cycle")
@@ -44,6 +44,9 @@ async def _background_ingestion():
         logger.info("Deep scans complete — platform fully populated")
     except Exception as e:
         logger.error(f"Initial ingestion failed: {e}")
+    finally:
+        scheduler.start()
+        logger.info("Scheduler started — recurring jobs will now fire on their intervals")
 
 
 @asynccontextmanager
@@ -58,13 +61,12 @@ async def lifespan(app: FastAPI):
     _ensure_default_admin(db)
     db.close()
 
-    # Start autonomous scheduler
+    # Create scheduler but don't start yet — _background_ingestion starts it
+    # after initial data load completes, preventing duplicate job runs
     scheduler = create_scheduler()
-    scheduler.start()
-    logger.info("Autonomous scheduler started")
 
     # Run initial data load in background so the API is immediately available
-    ingestion_task = asyncio.create_task(_background_ingestion())
+    ingestion_task = asyncio.create_task(_background_ingestion(scheduler))
 
     yield
 
