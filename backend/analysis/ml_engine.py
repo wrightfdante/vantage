@@ -44,7 +44,11 @@ def _get_embedding_model():
         from sentence_transformers import SentenceTransformer
 
         logger.info("Loading embedding model: %s", settings.embedding_model)
-        _embedding_model = SentenceTransformer(settings.embedding_model)
+        try:
+            _embedding_model = SentenceTransformer(settings.embedding_model)
+        except RuntimeError:
+            logger.warning("CUDA model load failed, falling back to CPU")
+            _embedding_model = SentenceTransformer(settings.embedding_model, device="cpu")
     return _embedding_model
 
 

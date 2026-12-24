@@ -63,7 +63,7 @@ def detect_event_volume_anomalies():
 
             if abs(z_score) >= 2.5:
                 direction = "spike" if z_score > 0 else "drop"
-                severity = min(1.0, abs(z_score) / 5.0)
+                severity = float(min(1.0, abs(z_score) / 5.0))
 
                 alerts.append({
                     "alert_type": "anomaly",
@@ -156,7 +156,7 @@ def detect_goldstein_anomalies():
                     direction = "improvement"
                     alert_type = "de_escalation"
 
-                severity = min(1.0, abs(z_score) / 4.0)
+                severity = float(min(1.0, abs(z_score) / 4.0))
 
                 alerts.append({
                     "alert_type": alert_type,
@@ -332,7 +332,7 @@ def detect_multivariate_anomalies():
             if pred == -1:
                 cc = country_codes[i]
                 r = rows[i]
-                severity = min(1.0, max(0.3, -score))
+                severity = float(min(1.0, max(0.3, -score)))
 
                 alerts.append({
                     "alert_type": "multivariate_anomaly",

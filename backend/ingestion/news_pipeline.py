@@ -49,7 +49,11 @@ def _get_embedder():
     global _embedder
     if _embedder is None:
         from sentence_transformers import SentenceTransformer
-        _embedder = SentenceTransformer(settings.embedding_model)
+        try:
+            _embedder = SentenceTransformer(settings.embedding_model)
+        except RuntimeError:
+            logger.warning("CUDA model load failed, falling back to CPU")
+            _embedder = SentenceTransformer(settings.embedding_model, device="cpu")
         logger.info(f"Loaded embedding model: {settings.embedding_model}")
     return _embedder
 
