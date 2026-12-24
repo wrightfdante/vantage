@@ -550,15 +550,20 @@ async def run_initial_ingestion():
         logger.info(f"Phase 2 batch {i}/{len(batches)} complete")
     logger.info("Phase 2 complete: all data sources ingested")
 
-    # Phase 2b: Historical backfills (sequential to avoid memory spikes)
-    try:
-        await _run_historical_backfill()
-    except Exception as e:
-        logger.error(f"Historical backfill failed: {e}")
-    try:
-        await _run_gdelt_backfill()
-    except Exception as e:
-        logger.error(f"GDELT backfill failed: {e}")
+    # Phase 2b: Historical backfills run in background — don't block analysis
+    async def _backfill_background():
+        try:
+            await _run_historical_backfill()
+        except Exception as e:
+            logger.error(f"Historical backfill failed: {e}")
+        try:
+            await _run_gdelt_backfill()
+        except Exception as e:
+            logger.error(f"GDELT backfill failed: {e}")
+        logger.info("Background backfills complete")
+
+    asyncio.create_task(_backfill_background())
+    logger.info("Historical backfills launched in background — continuing to analysis")
 
     # Phase 3: Quick analysis pass (sequential to limit memory)
     for label, fn in [

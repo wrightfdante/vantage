@@ -869,100 +869,100 @@ async def run_google_news_continuous():
                 logger.error(f"Google News continuous error for '{query_text}': {e}")
                 await asyncio.sleep(1)
 
-    # Regional queries for non-US perspectives
-    for region in GOOGLE_NEWS_REGIONS:
-        for query_text in REGIONAL_QUERIES:
-            q = quote(query_text)
-            url = f"https://news.google.com/rss/search?q={q}&hl={region['hl']}&gl={region['gl']}&ceid={region['ceid']}"
-            total_queries += 1
+        # Regional queries for non-US perspectives (inside same client)
+        for region in GOOGLE_NEWS_REGIONS:
+            for query_text in REGIONAL_QUERIES:
+                q = quote(query_text)
+                url = f"https://news.google.com/rss/search?q={q}&hl={region['hl']}&gl={region['gl']}&ceid={region['ceid']}"
+                total_queries += 1
 
-            try:
-                resp = await client.get(url)
-                if resp.status_code != 200:
-                    await asyncio.sleep(1)
-                    continue
-
-                parsed = feedparser.parse(resp.text)
-                if not parsed.entries:
-                    await asyncio.sleep(0.5)
-                    continue
-
-                db: Session = SessionLocal()
-                batch_new = 0
                 try:
-                    for entry in parsed.entries:
-                        art_url = entry.get("link", "")
-                        if not art_url:
-                            continue
+                    resp = await client.get(url)
+                    if resp.status_code != 200:
+                        await asyncio.sleep(1)
+                        continue
 
-                        existing = db.query(NewsArticle.id).filter(
-                            NewsArticle.source_url == art_url
-                        ).first()
-                        if existing:
-                            continue
+                    parsed = feedparser.parse(resp.text)
+                    if not parsed.entries:
+                        await asyncio.sleep(0.5)
+                        continue
 
-                        title = entry.get("title", "").strip()
-                        if not title:
-                            continue
-                        if db.query(NewsArticle.id).filter(NewsArticle.title == title).first():
-                            continue
+                    db: Session = SessionLocal()
+                    batch_new = 0
+                    try:
+                        for entry in parsed.entries:
+                            art_url = entry.get("link", "")
+                            if not art_url:
+                                continue
 
-                        content = ""
-                        if hasattr(entry, "summary"):
-                            content = _strip_html(entry.get("summary", ""))
+                            existing = db.query(NewsArticle.id).filter(
+                                NewsArticle.source_url == art_url
+                            ).first()
+                            if existing:
+                                continue
 
-                        published = None
-                        if hasattr(entry, "published_parsed") and entry.published_parsed:
+                            title = entry.get("title", "").strip()
+                            if not title:
+                                continue
+                            if db.query(NewsArticle.id).filter(NewsArticle.title == title).first():
+                                continue
+
+                            content = ""
+                            if hasattr(entry, "summary"):
+                                content = _strip_html(entry.get("summary", ""))
+
+                            published = None
+                            if hasattr(entry, "published_parsed") and entry.published_parsed:
+                                try:
+                                    published = datetime(
+                                        *entry.published_parsed[:6], tzinfo=timezone.utc
+                                    )
+                                except Exception:
+                                    pass
+
+                            source_name = entry.get("source", {})
+                            if isinstance(source_name, dict):
+                                source_name = source_name.get("title", f"Google News {region['gl']}")
+                            elif hasattr(source_name, "title"):
+                                source_name = source_name.title
+                            else:
+                                source_name = f"Google News {region['gl']}"
+
+                            article = NewsArticle(
+                                source_feed=f"google_news_{region['gl'].lower()}",
+                                source_name=str(source_name)[:100],
+                                source_url=art_url,
+                                title=title[:1000],
+                                content=content or title,
+                                summary=(content or title)[:500],
+                                published_at=_cap_published_date(published),
+                                language="en",
+                                categories=["general"],
+                                processed=False,
+                            )
+                            db.add(article)
                             try:
-                                published = datetime(
-                                    *entry.published_parsed[:6], tzinfo=timezone.utc
-                                )
+                                db.flush()
+                                batch_new += 1
                             except Exception:
-                                pass
+                                db.rollback()
+                                continue
 
-                        source_name = entry.get("source", {})
-                        if isinstance(source_name, dict):
-                            source_name = source_name.get("title", f"Google News {region['gl']}")
-                        elif hasattr(source_name, "title"):
-                            source_name = source_name.title
-                        else:
-                            source_name = f"Google News {region['gl']}"
+                        if batch_new:
+                            db.commit()
+                        total_new += batch_new
 
-                        article = NewsArticle(
-                            source_feed=f"google_news_{region['gl'].lower()}",
-                            source_name=str(source_name)[:100],
-                            source_url=art_url,
-                            title=title[:1000],
-                            content=content or title,
-                            summary=(content or title)[:500],
-                            published_at=_cap_published_date(published),
-                            language="en",
-                            categories=["general"],
-                            processed=False,
-                        )
-                        db.add(article)
-                        try:
-                            db.flush()
-                            batch_new += 1
-                        except Exception:
-                            db.rollback()
-                            continue
+                    except Exception as e:
+                        logger.error(f"Google News regional DB error: {e}")
+                        db.rollback()
+                    finally:
+                        db.close()
 
-                    if batch_new:
-                        db.commit()
-                    total_new += batch_new
+                    await asyncio.sleep(1)
 
                 except Exception as e:
-                    logger.error(f"Google News regional DB error: {e}")
-                    db.rollback()
-                finally:
-                    db.close()
-
-                await asyncio.sleep(1)
-
-            except Exception as e:
-                logger.error(f"Google News regional error for '{query_text}' ({region['gl']}): {e}")
-                await asyncio.sleep(1)
+                    logger.error(f"Google News regional error for '{query_text}' ({region['gl']}): {e}")
+                    await asyncio.sleep(1)
 
     logger.info(f"Google News continuous: {total_new} new articles from {total_queries} queries")
 
@@ -1989,16 +1989,16 @@ async def backfill_google_news(
                         except Exception as e:
                             logger.error("Google News backfill request error: %s", e)
                             stats["errors"] += 1
-                            await asyncio.sleep(5)
+                            await asyncio.sleep(2)
 
                     if not success:
-                        await asyncio.sleep(5)
+                        await asyncio.sleep(2)
                         continue
 
                     parsed = feedparser.parse(resp.text)
                     entries = parsed.entries
                     if not entries:
-                        await asyncio.sleep(3)
+                        await asyncio.sleep(1)
                         continue
 
                     db: Session = SessionLocal()
@@ -2077,7 +2077,7 @@ async def backfill_google_news(
                         "GNews %s/%02d %s '%s': %d new (%d entries)",
                         y, mo, theme_name, query_text[:25], batch_new, len(entries),
                     )
-                    await asyncio.sleep(5)
+                    await asyncio.sleep(2)
 
             logger.info(
                 "Backfill month %s/%02d complete — running total: %d new, %d skipped, %d errors",
