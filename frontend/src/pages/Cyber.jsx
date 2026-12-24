@@ -816,6 +816,51 @@ export default function CyberPage() {
             )
           })()}
 
+          {/* Multi-line trend by group */}
+          {(ransomware?.daily?.length || 0) > 0 && (() => {
+            const groups = ransomware.daily_groups || []
+            const topLines = groups.slice(0, 6)
+            const lineColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1']
+            const filled = fillDates(ransomware.daily, 90)
+            const smoothed = filled.map((d, i, arr) => {
+              const entry = { date: d.date }
+              topLines.forEach(g => {
+                const window = arr.slice(Math.max(0, i - 2), i + 3)
+                const sum = window.reduce((s, w) => s + (w[g] || 0), 0)
+                entry[g] = +(sum / window.length).toFixed(1)
+              })
+              return entry
+            })
+            return (
+            <div style={{ ...s.panel, marginBottom: '16px' }}>
+              <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Group Activity Trend (90d, 5-day avg)</span>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {topLines.map((g, i) => (
+                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096', fontWeight: '400' }}>
+                      <span style={{ width: '12px', height: '2px', background: lineColors[i], display: 'inline-block' }} />
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div style={{ height: '160px', padding: '8px 12px 4px' }}>
+                <ResponsiveContainer>
+                  <LineChart data={smoothed}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(smoothed.length / 12)} />
+                    <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
+                    {topLines.map((g, i) => (
+                      <Line key={g} type="monotone" dataKey={g} stroke={lineColors[i]} strokeWidth={1.5} dot={false} name={g} />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            )
+          })()}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '16px', marginBottom: '16px' }}>
             {/* Top groups */}
             <div style={s.panel}>

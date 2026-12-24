@@ -707,12 +707,36 @@ def get_cyber_stats(db: Session = Depends(get_db)):
         GROUP BY sev_level
     """), {"d30": d30}).fetchall()
 
+    high_cves = db.query(CyberThreat).filter(
+        CyberThreat.threat_type == 'vulnerability',
+        or_(
+            and_(CyberThreat.cvss_score >= 7.0, CyberThreat.cvss_score < 9.0),
+            and_(CyberThreat.cvss_score.is_(None), CyberThreat.severity >= 0.7, CyberThreat.severity < 0.9)
+        )
+    ).count()
+
+    avg_cvss_row = db.execute(text(
+        "SELECT AVG(cvss_score) FROM cyber_threats WHERE cvss_score IS NOT NULL"
+    )).scalar()
+    avg_cvss = round(float(avg_cvss_row), 1) if avg_cvss_row else None
+
+    inactive_actors = actor_count - active_actors
+    ransomware_groups = db.query(CyberAttribution).filter(
+        CyberAttribution.primary_motivation == 'financial'
+    ).count()
+
+    indicators_by_type = {t[0] or "unknown": t[1] for t in
+        db.execute(text("SELECT threat_type, COUNT(*) FROM cyber_threats GROUP BY threat_type ORDER BY COUNT(*) DESC")).fetchall()}
+
     return {
         "total": total, "total_7d": total_7d, "total_30d": total_30d,
-        "cves": cve_count, "critical_cves": critical_cves,
+        "cves": cve_count, "critical_cves": critical_cves, "high_cves": high_cves,
+        "avg_cvss": avg_cvss,
         "kev_exploited": kev_count, "c2_servers": c2_count,
         "malware_samples": malware_count, "malicious_urls": url_count,
         "apt_groups": actor_count, "active_actors": active_actors,
+        "inactive_actors": inactive_actors, "ransomware_groups": ransomware_groups,
+        "indicators_total": total, "indicators_by_type": indicators_by_type,
         "by_type": [{"type": t[0] or "unknown", "count": t[1]} for t in type_breakdown],
         "by_source": [{"source": s[0], "count": s[1]} for s in source_breakdown],
         "severity_dist": [{"level": s[0], "count": s[1]} for s in severity_dist],
@@ -738,6 +762,14 @@ def get_cyber_feeds(
         GROUP BY source
     """), {"d7": d7}).fetchall()
 
+    total_indicators = db.query(CyberThreat).filter(CyberThreat.created_at >= d7).count()
+    by_type_rows = db.execute(text("""
+        SELECT threat_type, COUNT(*) FROM cyber_threats
+        WHERE created_at >= :d7
+        GROUP BY threat_type ORDER BY COUNT(*) DESC
+    """), {"d7": d7}).fetchall()
+    by_type = {r[0] or "unknown": r[1] for r in by_type_rows}
+
     return {
         "entries": [
             {
@@ -755,6 +787,8 @@ def get_cyber_feeds(
             {"source": f[0], "count_7d": f[1], "last_update": f[2].isoformat() if f[2] else None}
             for f in feed_health
         ],
+        "total_indicators": total_indicators,
+        "by_type": by_type,
     }
 
 
@@ -868,6 +902,11 @@ def get_ransomware_data(
         top_sectors = sorted(sector_counts.items(), key=lambda x: x[1], reverse=True)[:12]
         top_countries = sorted(country_counts.items(), key=lambda x: x[1], reverse=True)[:12]
 
+        days_with_data = len(daily) or 1
+        avg_per_day = round(len(attacks) / days_with_data, 1)
+        top_sector = top_sectors[0][0] if top_sectors else None
+        top_country = top_countries[0][0] if top_countries else None
+
         return {
             "total": len(attacks),
             "attacks": recent,
@@ -876,6 +915,9 @@ def get_ransomware_data(
             "daily_groups": top_group_names,
             "sectors": [{"sector": s, "count": c} for s, c in top_sectors],
             "countries": [{"country": co, "count": c} for co, c in top_countries],
+            "avg_per_day": avg_per_day,
+            "top_sector": top_sector,
+            "top_country": top_country,
         }
     return _cached(f"ransomware:{days}", 120, _build)
 
