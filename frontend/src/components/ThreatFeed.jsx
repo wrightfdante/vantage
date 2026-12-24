@@ -13,8 +13,14 @@ const typeStyle = t => {
 }
 
 const severityColor = s => {
-  if (!s) return '#a0aec0'
-  const sl = s.toLowerCase()
+  if (s == null) return '#a0aec0'
+  if (typeof s === 'number') {
+    if (s >= 9) return '#c53030'
+    if (s >= 7) return '#dd6b20'
+    if (s >= 4) return '#d69e2e'
+    return '#38a169'
+  }
+  const sl = String(s).toLowerCase()
   if (sl === 'critical') return '#c53030'
   if (sl === 'high') return '#dd6b20'
   if (sl === 'medium') return '#d69e2e'
@@ -51,11 +57,11 @@ export default function ThreatFeed({ threats }) {
               }}>
                 {t.type}
               </span>
-              {t.severity && (
+              {t.severity != null && (
                 <span style={{
                   fontSize: '7px', fontWeight: '700', color: severityColor(t.severity),
                   textTransform: 'uppercase', letterSpacing: '0.3px',
-                }}>{t.severity}</span>
+                }}>{typeof t.severity === 'number' ? (t.severity >= 9 ? 'CRITICAL' : t.severity >= 7 ? 'HIGH' : t.severity >= 4 ? 'MEDIUM' : 'LOW') : t.severity}</span>
               )}
               <span style={{
                 fontSize: '10px', color: '#1a202c', fontWeight: '600', flex: 1,
