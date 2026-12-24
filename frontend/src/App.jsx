@@ -308,9 +308,9 @@ export default function App() {
               { key: 'news_articles_7d', label: 'Stories', spark: 'stories', color: '#2c5282', to: '/explore' },
               { key: 'cyber_threats_7d', label: 'Cyber Threats', spark: 'cyber_threats', color: '#6b46c1', to: '/cyber' },
               { key: 'active_conflicts', label: 'Active Conflicts', spark: 'conflicts', color: '#dd6b20', warn: true, to: '/conflicts' },
-              { key: 'events_7d', label: 'Events', spark: 'events', color: '#4a5568', to: '/explore' },
-              { key: '_fatalities', label: 'Fatalities (30d)', color: '#9b2c2c', to: '/conflicts' },
-              { key: 'active_sanctions', label: 'Sanctions', color: '#975a16', to: '/analysis' },
+              { key: 'events_7d', label: 'Events', spark: 'events', color: '#4a5568', to: '/explore?days=7' },
+              { key: '_fatalities', label: 'Fatalities (30d)', color: '#9b2c2c', to: '/conflicts?sort=fatalities' },
+              { key: 'active_sanctions', label: 'Sanctions', color: '#975a16', to: '/analysis?tab=policy' },
               { key: 'tracked_actors', label: 'Leaders', color: '#2b6cb0', to: '/actors' },
             ].map((item, idx, arr) => {
               const val = item.key === '_fatalities' ? escalation.reduce((sum, e) => sum + (e.fatalities || 0), 0) : (stats[item.key] || 0)
@@ -361,7 +361,10 @@ export default function App() {
                   const isCurrency = name.includes('/')
                   const displayPrice = isCurrency ? latest.price?.toFixed(4) : latest.price >= 100 ? latest.price?.toFixed(1) : latest.price?.toFixed(2)
                   return (
-                    <div key={name} style={{ padding: '5px 10px', borderRight: '1px solid #2d3748', display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <div key={name} style={{ padding: '5px 10px', borderRight: '1px solid #2d3748', display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0, cursor: 'pointer', transition: 'background 0.15s' }}
+                      onClick={() => navigate(`/markets?commodity=${encodeURIComponent(name)}`)}
+                      onMouseEnter={e => e.currentTarget.style.background = '#2d3748'}
+                      onMouseLeave={e => e.currentTarget.style.background = ''}>
                       <span style={{ fontSize: '8px', fontWeight: '700', color: '#a0aec0', whiteSpace: 'nowrap' }}>{name.replace('Brent Crude Oil', 'Brent').replace('Natural Gas', 'NatGas')}</span>
                       <span style={{ fontSize: '10px', fontWeight: '800', fontFamily: "'JetBrains Mono', monospace", color: '#fff' }}>{displayPrice}</span>
                       <span style={{ fontSize: '8px', fontWeight: '700', fontFamily: 'monospace', color: isUp ? '#68d391' : '#fc8181' }}>
@@ -417,7 +420,10 @@ export default function App() {
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {categories.categories.filter(c => c.count > 0).map(c => (
-                  <span key={c.type} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '9px', color: '#718096' }}>
+                  <span key={c.type} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '9px', color: '#718096', cursor: 'pointer', transition: 'color 0.15s' }}
+                    onClick={() => navigate(`/explore?type=${encodeURIComponent(c.type)}`)}
+                    onMouseEnter={e => e.currentTarget.style.color = '#1a202c'}
+                    onMouseLeave={e => e.currentTarget.style.color = '#718096'}>
                     <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: c.color, flexShrink: 0 }} />
                     {c.label} <span style={{ color: '#4a5568', fontFamily: 'monospace' }}>{c.count}</span>
                   </span>
@@ -828,10 +834,13 @@ export default function App() {
               </div>
               <div style={{ display: 'flex', borderBottom: '1px solid #f1f3f5' }}>
                 {[
-                  { label: 'Upcoming Elections', val: politicalOverview.upcoming_elections || 0, color: '#d69e2e' },
-                  { label: 'Political Events (7d)', val: politicalOverview.recent_political_events || 0, color: '#c53030' },
+                  { label: 'Upcoming Elections', val: politicalOverview.upcoming_elections || 0, color: '#d69e2e', to: '/explore?type=election' },
+                  { label: 'Political Events (7d)', val: politicalOverview.recent_political_events || 0, color: '#c53030', to: '/explore?type=political' },
                 ].map(d => (
-                  <div key={d.label} style={{ flex: 1, padding: '8px 12px', textAlign: 'center', borderRight: '1px solid #f1f3f5' }}>
+                  <div key={d.label} style={{ flex: 1, padding: '8px 12px', textAlign: 'center', borderRight: '1px solid #f1f3f5', cursor: 'pointer', transition: 'background 0.15s' }}
+                    onClick={() => navigate(d.to)}
+                    onMouseEnter={e => e.currentTarget.style.background = '#f1f3f5'}
+                    onMouseLeave={e => e.currentTarget.style.background = ''}>
                     <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '16px', fontWeight: '700', color: d.color }}>{d.val}</div>
                     <div style={{ fontSize: '8px', color: '#a0aec0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{d.label}</div>
                   </div>

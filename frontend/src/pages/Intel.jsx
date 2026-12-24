@@ -460,8 +460,15 @@ export default function IntelPage() {
                           <span style={s.badge('#fffff0', '#975a16')}>DEVELOPING</span>
                         )}
                         {c.countries && c.countries.length > 0 && (
-                          <span style={{ fontSize: '10px', color: '#2b6cb0', fontFamily: 'monospace' }}>
-                            {c.countries.join(', ')}
+                          <span style={{ fontSize: '10px', fontFamily: 'monospace', display: 'flex', gap: '3px' }}>
+                            {c.countries.map(cc => (
+                              <span key={cc} style={{ color: '#2b6cb0', cursor: 'pointer', textDecoration: 'none' }}
+                                onClick={e => { e.stopPropagation(); navigate(`/country/${cc}`) }}
+                                onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
+                                onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}>
+                                {cc}
+                              </span>
+                            ))}
                           </span>
                         )}
                         <span style={{
@@ -521,9 +528,14 @@ export default function IntelPage() {
                   return (
                     <div
                       key={ent.id || i}
-                      style={s.entityRow(hoveredEntity === i)}
+                      style={{ ...s.entityRow(hoveredEntity === i), cursor: 'pointer' }}
                       onMouseEnter={() => setHoveredEntity(i)}
                       onMouseLeave={() => setHoveredEntity(null)}
+                      onClick={() => {
+                        if (ent.country) navigate(`/country/${ent.country}`)
+                        else if (ent.type === 'person') navigate(`/actors`)
+                        else navigate(`/explore?q=${encodeURIComponent(ent.name)}`)
+                      }}
                     >
                       {ent.type && (
                         <span style={s.badge(tc.bg, tc.fg)}>{ent.type}</span>
@@ -566,9 +578,10 @@ export default function IntelPage() {
                 trends.trending.map((t, i) => (
                   <div
                     key={i}
-                    style={s.trendRow(hoveredTrend === i)}
+                    style={{ ...s.trendRow(hoveredTrend === i), cursor: 'pointer' }}
                     onMouseEnter={() => setHoveredTrend(i)}
                     onMouseLeave={() => setHoveredTrend(null)}
+                    onClick={() => navigate(`/explore?q=${encodeURIComponent(t.label || t.name || t.topic || '')}`)}
                   >
                     <span style={s.trendRank}>{i + 1}</span>
                     <span style={s.trendLabel}>{t.label || t.name || t.topic || ''}</span>

@@ -414,15 +414,18 @@ export default function AnalysisPage() {
         <div>
           <div style={s.statStrip}>
             {[
-              { label: 'Countries Monitored', value: heatmap.length, color: '#1a202c' },
-              { label: 'Countries at Risk', value: countriesAtRisk, color: '#dd6b20' },
-              { label: 'Active Conflicts', value: stats.active_conflicts || conflicts.length, color: '#c53030' },
-              { label: 'Escalating', value: escalatingConflicts, color: '#e53e3e' },
-              { label: 'Cyber Threats (7d)', value: cyberStats?.total_7d || 0, color: '#6b46c1' },
-              { label: 'Critical CVEs', value: cyberStats?.critical_cves || 0, color: '#c53030' },
-              { label: 'APT Groups', value: cyberStats?.apt_groups || 0, color: '#2c5282' },
+              { label: 'Countries Monitored', value: heatmap.length, color: '#1a202c', to: null },
+              { label: 'Countries at Risk', value: countriesAtRisk, color: '#dd6b20', to: null },
+              { label: 'Active Conflicts', value: stats.active_conflicts || conflicts.length, color: '#c53030', to: '/conflicts' },
+              { label: 'Escalating', value: escalatingConflicts, color: '#e53e3e', to: '/conflicts?trend=escalating' },
+              { label: 'Cyber Threats (7d)', value: cyberStats?.total_7d || 0, color: '#6b46c1', to: '/cyber' },
+              { label: 'Critical CVEs', value: cyberStats?.critical_cves || 0, color: '#c53030', to: '/cyber?severity=critical' },
+              { label: 'APT Groups', value: cyberStats?.apt_groups || 0, color: '#2c5282', to: '/cyber?tab=apt' },
             ].map(item => (
-              <div key={item.label} style={s.statCell}>
+              <div key={item.label} style={{ ...s.statCell, cursor: item.to ? 'pointer' : 'default', transition: 'background 0.15s' }}
+                onClick={() => item.to && navigate(item.to)}
+                onMouseEnter={e => { if (item.to) e.currentTarget.style.background = '#f1f3f5' }}
+                onMouseLeave={e => e.currentTarget.style.background = ''}>
                 <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '18px', fontWeight: '700', color: item.color }}>{fmtNum(item.value)}</div>
                 <div style={s.statLabel}>{item.label}</div>
               </div>
@@ -1877,16 +1880,19 @@ export default function AnalysisPage() {
         <div>
           <div style={s.statStrip}>
             {[
-              { label: 'Total Conflicts', value: conflicts.length, color: '#1a202c' },
-              { label: 'Active Combat', value: conflicts.filter(c => c.status === 'active_combat').length, color: '#c53030' },
-              { label: 'Escalating', value: escalatingConflicts, color: '#e53e3e' },
-              { label: 'Ceasefire', value: conflicts.filter(c => c.status === 'ceasefire').length, color: '#2c5282' },
-              { label: 'Total Fatalities', value: conflicts.reduce((s2, c) => s2 + (c.fatalities || 0), 0), color: '#c53030' },
-              { label: 'Total Displaced', value: conflicts.reduce((s2, c) => s2 + (c.displaced || 0), 0), color: '#dd6b20' },
-              { label: 'Cyber Threats', value: cyberStats?.total_7d || 0, color: '#6b46c1' },
-              { label: 'APT Groups', value: cyberStats?.apt_groups || 0, color: '#2c5282' },
+              { label: 'Total Conflicts', value: conflicts.length, color: '#1a202c', to: '/conflicts' },
+              { label: 'Active Combat', value: conflicts.filter(c => c.status === 'active_combat').length, color: '#c53030', to: '/conflicts?status=active_combat' },
+              { label: 'Escalating', value: escalatingConflicts, color: '#e53e3e', to: '/conflicts?trend=escalating' },
+              { label: 'Ceasefire', value: conflicts.filter(c => c.status === 'ceasefire').length, color: '#2c5282', to: '/conflicts?status=ceasefire' },
+              { label: 'Total Fatalities', value: conflicts.reduce((s2, c) => s2 + (c.fatalities || 0), 0), color: '#c53030', to: '/conflicts?sort=fatalities' },
+              { label: 'Total Displaced', value: conflicts.reduce((s2, c) => s2 + (c.displaced || 0), 0), color: '#dd6b20', to: '/conflicts?sort=displaced' },
+              { label: 'Cyber Threats', value: cyberStats?.total_7d || 0, color: '#6b46c1', to: '/cyber' },
+              { label: 'APT Groups', value: cyberStats?.apt_groups || 0, color: '#2c5282', to: '/cyber?tab=apt' },
             ].map(item => (
-              <div key={item.label} style={s.statCell}>
+              <div key={item.label} style={{ ...s.statCell, cursor: item.to ? 'pointer' : 'default', transition: 'background 0.15s' }}
+                onClick={() => item.to && navigate(item.to)}
+                onMouseEnter={e => { if (item.to) e.currentTarget.style.background = '#f1f3f5' }}
+                onMouseLeave={e => e.currentTarget.style.background = ''}>
                 <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '16px', fontWeight: '700', color: item.color }}>{fmtNum(item.value)}</div>
                 <div style={s.statLabel}>{item.label}</div>
               </div>

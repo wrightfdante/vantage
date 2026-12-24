@@ -679,6 +679,7 @@ const TABS = [
 
 export default function ConflictsPage() {
   const navigate = useNavigate()
+  const params = new URLSearchParams(window.location.search)
   const [activeTab, setActiveTab] = useState('map')
   const [conflicts, setConflicts] = useState([])
   const [events, setEvents] = useState([])
@@ -686,9 +687,9 @@ export default function ConflictsPage() {
   const [loading, setLoading] = useState(true)
   const [eventsLoading, setEventsLoading] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(params.get('status') || 'all')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [sortBy, setSortBy] = useState('intensity')
+  const [sortBy, setSortBy] = useState(params.get('sort') || 'intensity')
   const [hoveredId, setHoveredId] = useState(null)
   const [collapsedSections, setCollapsedSections] = useState({})
   const [conflictEvents, setConflictEvents] = useState([])
@@ -741,11 +742,13 @@ export default function ConflictsPage() {
     let list = conflicts
       .filter(c => statusFilter === 'all' || c.status === statusFilter)
       .filter(c => typeFilter === 'all' || c.type === typeFilter)
+    const trendOrder = { escalating: 0, stable: 1, 'de-escalating': 2 }
     const sortFns = {
       intensity: (a, b) => (b.intensity || 0) - (a.intensity || 0),
       fatalities: (a, b) => (b.fatalities || 0) - (a.fatalities || 0),
       displaced: (a, b) => (b.displaced || 0) - (a.displaced || 0),
       name: (a, b) => (a.name || '').localeCompare(b.name || ''),
+      trend: (a, b) => (trendOrder[a.trend] ?? 9) - (trendOrder[b.trend] ?? 9),
     }
     return list.sort(sortFns[sortBy] || sortFns.intensity)
   }, [conflicts, statusFilter, typeFilter, sortBy])
@@ -1182,16 +1185,19 @@ export default function ConflictsPage() {
             {/* ── KPI Strip ── */}
             <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '16px' }}>
               {[
-                { label: 'Total Conflicts', value: totalConflicts, color: '#1a202c' },
-                { label: 'Active Combat', value: activeCombatCount, color: '#c53030' },
-                { label: 'Total Fatalities', value: fmtNum(totalFatalities), color: '#e53e3e' },
-                { label: 'Displaced', value: fmtNum(totalDisplaced), color: '#975a16' },
+                { label: 'Total Conflicts', value: totalConflicts, color: '#1a202c', action: () => setStatusFilter('all') },
+                { label: 'Active Combat', value: activeCombatCount, color: '#c53030', action: () => setStatusFilter('active_combat') },
+                { label: 'Total Fatalities', value: fmtNum(totalFatalities), color: '#e53e3e', action: () => setSortBy('fatalities') },
+                { label: 'Displaced', value: fmtNum(totalDisplaced), color: '#975a16', action: () => setSortBy('displaced') },
                 { label: 'Events (' + daysBack + 'd)', value: fmtNum(allEvents.length), color: '#2c5282' },
-                { label: 'Escalating', value: escalatingCount, color: '#e53e3e', arrow: '\u2191' },
+                { label: 'Escalating', value: escalatingCount, color: '#e53e3e', arrow: '\u2191', action: () => setSortBy('trend') },
                 { label: 'Stable', value: stableCount, color: '#d69e2e', arrow: '\u2192' },
                 { label: 'De-escalating', value: deescalatingCount, color: '#38a169', arrow: '\u2193' },
               ].map(item => (
-                <div key={item.label} style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center' }}>
+                <div key={item.label} style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: item.action ? 'pointer' : 'default', transition: 'background 0.15s' }}
+                  onClick={item.action}
+                  onMouseEnter={e => { if (item.action) e.currentTarget.style.background = '#f7fafc' }}
+                  onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
                   <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '18px', fontWeight: '700', color: item.color }}>
                     {item.arrow && <span style={{ fontSize: '13px', marginRight: '2px' }}>{item.arrow}</span>}{item.value}
                   </div>

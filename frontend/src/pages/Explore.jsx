@@ -337,10 +337,11 @@ export default function ExplorePage() {
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(searchParams.get('tab') || 'stories')
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '')
-  const [dateRange, setDateRange] = useState(searchParams.get('q') ? '30' : '1')
-  const [typeFilter, setTypeFilter] = useState('')
+  const [dateRange, setDateRange] = useState(searchParams.get('days') || (searchParams.get('q') ? '30' : '1'))
+  const [typeFilter, setTypeFilter] = useState(searchParams.get('type') || '')
   const [placeFilter, setPlaceFilter] = useState('')
   const [sort, setSort] = useState('newest')
+  const initDays = searchParams.get('days')
 
   const [articles, setArticles] = useState([])
   const [clusters, setClusters] = useState([])

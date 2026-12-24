@@ -41,8 +41,11 @@ const getSev = severity => {
 const TABS = ['OVERVIEW', 'CVE TRACKER', 'APT GROUPS', 'THREAT FEEDS', 'ATTACK SURFACE']
 
 export default function CyberPage() {
+  const params = new URLSearchParams(window.location.search)
   const navigate = useNavigate()
-  const [tab, setTab] = useState(0)
+  const tabMap = { overview: 0, cve: 1, apt: 2, feeds: 3, surface: 4 }
+  const initTab = params.get('threat') || params.get('severity') ? 1 : (tabMap[params.get('tab')] ?? 0)
+  const [tab, setTab] = useState(initTab)
   const [stats, setStats] = useState(null)
   const [threats, setThreats] = useState([])
   const [actors, setActors] = useState([])
@@ -51,9 +54,10 @@ export default function CyberPage() {
   const [loading, setLoading] = useState(true)
 
   const [expandedActor, setExpandedActor] = useState(null)
-  const [expandedCve, setExpandedCve] = useState(null)
+  const [expandedCve, setExpandedCve] = useState(params.get('threat') || null)
   const [cveSearch, setCveSearch] = useState('')
-  const [cveFilter, setCveFilter] = useState('all')
+  const initSev = params.get('severity')
+  const [cveFilter, setCveFilter] = useState(initSev || 'all')
   const [actorSearch, setActorSearch] = useState('')
   const [countryFilter, setCountryFilter] = useState('all')
   const [feedSource, setFeedSource] = useState('')
