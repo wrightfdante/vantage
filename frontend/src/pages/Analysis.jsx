@@ -286,10 +286,10 @@ export default function AnalysisPage() {
   }, [tab, policyCountry])
 
   useEffect(() => {
-    if (tab === 5 && narratives.length === 0) {
+    if ((tab === 4 || tab === 5) && narratives.length === 0) {
       fetch('/api/analysis/narratives').then(r => r.json()).then(d => setNarratives(Array.isArray(d) ? d : [])).catch(() => {})
     }
-    if (tab === 5 && !entityStats) {
+    if ((tab === 4 || tab === 5) && !entityStats) {
       fetch('/api/analysis/entity-resolution-status').then(r => r.json()).then(setEntityStats).catch(() => {})
     }
   }, [tab])
@@ -2460,16 +2460,6 @@ export default function AnalysisPage() {
           factor: label, value: Math.round((sel.factors?.[key] || 0) * 100), fill: FACTOR_COLORS[key],
         })) : []
 
-        const topRisks = data.slice(0, 20).map(e => ({
-          name: e.country_code,
-          risk: Math.round((e.risk_score || 0) * 100),
-          profile: Math.round((e.factors?.profile_risk || 0) * 100),
-          news: Math.round((e.factors?.news_signal || 0) * 100),
-          conflict: Math.round((e.factors?.conflict_zone || 0) * 100),
-          economic: Math.round((e.factors?.economic_stress || 0) * 100),
-          sanctions: Math.round((e.factors?.sanctions_pressure || 0) * 100),
-        }))
-
         return (
         <div>
           {/* Controls bar */}
@@ -2556,30 +2546,6 @@ export default function AnalysisPage() {
             ))}
           </div>
 
-          {/* Top risks stacked bar chart */}
-          {topRisks.length > 0 && (
-            <div style={{ ...s.card, marginBottom: '16px' }}>
-              <div style={s.cardHead}>
-                <span style={s.sectionTitle}>Risk Factor Breakdown — Top {topRisks.length}</span>
-                <span style={s.muted}>8-factor composite model</span>
-              </div>
-              <ResponsiveContainer width="100%" height={Math.max(240, topRisks.length * 22 + 40)}>
-                <BarChart data={topRisks} layout="vertical" margin={{ left: 40, right: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" />
-                  <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 9 }} />
-                  <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fontWeight: '700' }} width={40} />
-                  <RTooltip contentStyle={tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: '9px' }} />
-                  <Bar dataKey="profile" stackId="a" fill="#2c5282" name="Profile" />
-                  <Bar dataKey="news" stackId="a" fill="#6b46c1" name="News" />
-                  <Bar dataKey="conflict" stackId="a" fill="#c53030" name="Conflict" />
-                  <Bar dataKey="economic" stackId="a" fill="#e53e3e" name="Economic" />
-                  <Bar dataKey="sanctions" stackId="a" fill="#dd6b20" name="Sanctions" />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
             {/* Country list */}
             <div style={s.card}>
@@ -2592,29 +2558,42 @@ export default function AnalysisPage() {
                   const riskPct = Math.round((e.risk_score || 0) * 100)
                   const color = riskPct >= 55 ? '#c53030' : riskPct >= 40 ? '#dd6b20' : riskPct >= 25 ? '#d69e2e' : '#38a169'
                   const isSelected = sel?.country_code === e.country_code
+                  const factors = [
+                    { key: 'profile_risk', color: '#2c5282' }, { key: 'news_signal', color: '#6b46c1' },
+                    { key: 'conflict_zone', color: '#c53030' }, { key: 'economic_stress', color: '#e53e3e' },
+                    { key: 'sanctions_pressure', color: '#dd6b20' },
+                  ]
                   return (
                     <div key={e.country_code}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer',
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 8px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer',
                         background: isSelected ? '#ebf8ff' : '', borderLeft: isSelected ? '3px solid #2c5282' : '3px solid transparent',
                       }}
                       onClick={() => setFcSelected(e)}>
                       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{e.country_code}</span>
-                      <span style={{ fontSize: '10px', color: '#1a202c', fontWeight: isSelected ? '700' : '400', width: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.country_name}</span>
-                      <div style={{ flex: 1, height: '6px', background: '#f1f3f5', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${riskPct}%`, background: color, borderRadius: '3px', transition: 'width 0.3s' }} />
+                      <span style={{ fontSize: '9px', color: '#1a202c', fontWeight: isSelected ? '700' : '400', width: '90px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.country_name}</span>
+                      <div style={{ flex: 1, height: '8px', background: '#f1f3f5', borderRadius: '3px', overflow: 'hidden', display: 'flex' }}>
+                        {factors.map(f => {
+                          const w = Math.round((e.factors?.[f.key] || 0) * 100)
+                          return w > 0 ? <div key={f.key} style={{ width: `${w}%`, height: '100%', background: f.color }} title={`${f.key.replace(/_/g, ' ')}: ${w}%`} /> : null
+                        })}
                       </div>
-                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px', fontWeight: '700', color, width: '28px', textAlign: 'right' }}>{riskPct}</span>
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px', fontWeight: '700', color, width: '24px', textAlign: 'right' }}>{riskPct}</span>
                       <span style={{
-                        fontSize: '7px', fontWeight: '700', padding: '2px 6px', borderRadius: '2px', textTransform: 'uppercase', width: '56px', textAlign: 'center',
+                        fontSize: '7px', fontWeight: '700', padding: '2px 5px', borderRadius: '2px', textTransform: 'uppercase', width: '52px', textAlign: 'center',
                         background: e.trend === 'escalating' ? '#fff5f5' : e.trend === 'elevated' ? '#fffff0' : e.trend === 'moderate' ? '#fefcbf' : '#f0fff4',
                         color: e.trend === 'escalating' ? '#c53030' : e.trend === 'elevated' ? '#975a16' : e.trend === 'moderate' ? '#744210' : '#276749',
                       }}>{e.trend}</span>
-                      <div style={{ display: 'flex', gap: '2px', width: '40px' }}>
-                        {e.has_active_conflict && <span style={{ fontSize: '7px', padding: '1px 3px', borderRadius: '2px', background: '#fff5f5', color: '#c53030', fontWeight: '700' }}>WAR</span>}
-                      </div>
+                      {e.has_active_conflict && <span style={{ fontSize: '6px', padding: '1px 3px', borderRadius: '2px', background: '#fff5f5', color: '#c53030', fontWeight: '700' }}>WAR</span>}
                     </div>
                   )
                 })}
+              </div>
+              <div style={{ display: 'flex', gap: '10px', fontSize: '7px', color: '#a0aec0', padding: '6px 8px 0', borderTop: '1px solid #f1f3f5' }}>
+                {[{ label: 'Profile', color: '#2c5282' }, { label: 'News', color: '#6b46c1' }, { label: 'Conflict', color: '#c53030' }, { label: 'Economic', color: '#e53e3e' }, { label: 'Sanctions', color: '#dd6b20' }].map(l => (
+                  <span key={l.label} style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '1px', background: l.color, display: 'inline-block' }} />{l.label}
+                  </span>
+                ))}
               </div>
             </div>
 
@@ -2749,8 +2728,8 @@ export default function AnalysisPage() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
                               <span style={{ fontSize: '8px', fontWeight: '700', padding: '2px 6px', borderRadius: '2px', textTransform: 'uppercase', background: pColors[p.tag] || '#718096', color: '#fff' }}>{p.label}</span>
                               <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: '#1a202c' }}>{p.count}</span>
-                              <span style={{ fontSize: '9px', fontFamily: 'monospace', color: p.avg_sentiment < -0.15 ? '#c53030' : p.avg_sentiment > 0.15 ? '#38a169' : '#718096', marginLeft: 'auto' }}>
-                                {p.avg_sentiment > 0 ? '+' : ''}{p.avg_sentiment.toFixed(2)}
+                              <span style={{ fontSize: '9px', fontFamily: 'monospace', color: (p.avg_sentiment || 0) < -0.15 ? '#c53030' : (p.avg_sentiment || 0) > 0.15 ? '#38a169' : '#718096', marginLeft: 'auto' }}>
+                                {(p.avg_sentiment || 0) > 0 ? '+' : ''}{(p.avg_sentiment || 0).toFixed(2)}
                               </span>
                             </div>
                             <div style={{ maxHeight: '100px', overflow: 'auto' }}>
@@ -2796,8 +2775,8 @@ export default function AnalysisPage() {
                         <div style={{ height: '100%', width: `${(p.count / maxCount) * 100}%`, background: pColors[p.tag] || '#718096', borderRadius: '2px' }} />
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
-                        <span style={{ color: p.avg_sentiment < -0.15 ? '#c53030' : p.avg_sentiment > 0.15 ? '#38a169' : '#718096' }}>
-                          Sentiment: {p.avg_sentiment > 0 ? '+' : ''}{p.avg_sentiment.toFixed(2)}
+                        <span style={{ color: (p.avg_sentiment || 0) < -0.15 ? '#c53030' : (p.avg_sentiment || 0) > 0.15 ? '#38a169' : '#718096' }}>
+                          Sentiment: {(p.avg_sentiment || 0) > 0 ? '+' : ''}{(p.avg_sentiment || 0).toFixed(2)}
                         </span>
                         <span style={{ color: '#a0aec0' }}>{p.trend_direction}</span>
                       </div>
@@ -2852,15 +2831,11 @@ export default function AnalysisPage() {
             const allFiltered = fcEscalation.filter(matchesSearch)
             return (
               <div style={{ ...s.card, marginBottom: '16px' }}>
-                <div style={{ background: 'linear-gradient(135deg, #2d3748 0%, #4a5568 100%)', margin: '-14px -16px 14px -16px', padding: '12px 16px', borderRadius: '4px 4px 0 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#fff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>CAMEO Escalation Sequences</div>
-                    <div style={{ fontSize: '9px', color: '#cbd5e0', marginTop: '2px' }}>
-                      {escalating.length} escalating/volatile, {deescalating.length} de-escalating{searchUpper ? ` (filtered from ${fcEscalation.length})` : ''} — CAMEO event code trajectory
-                    </div>
+                <div style={{ background: 'linear-gradient(135deg, #2d3748 0%, #4a5568 100%)', margin: '-14px -16px 14px -16px', padding: '12px 16px', borderRadius: '4px 4px 0 0' }}>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#fff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>CAMEO Escalation Sequences</div>
+                  <div style={{ fontSize: '9px', color: '#cbd5e0', marginTop: '2px' }}>
+                    {escalating.length} escalating/volatile, {deescalating.length} de-escalating{searchUpper ? ` (filtered from ${fcEscalation.length})` : ''} — CAMEO event code trajectory
                   </div>
-                  <input type="text" placeholder="Search country..." value={fcCountrySearch} onChange={e => setFcCountrySearch(e.target.value)}
-                    style={{ padding: '5px 10px', fontSize: '10px', border: '1px solid #4a5568', borderRadius: '3px', background: '#2d3748', color: '#e2e8f0', width: '160px', outline: 'none' }} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                   <div>
@@ -2957,16 +2932,12 @@ export default function AnalysisPage() {
             const compoundRiskCountries = topStressed.filter(c => escalatingCodes.has(c.country_code))
             return (
               <div style={{ ...s.card, marginBottom: '16px' }}>
-                <div style={{ background: 'linear-gradient(135deg, #2d3748 0%, #4a5568 100%)', margin: '-14px -16px 14px -16px', padding: '12px 16px', borderRadius: '4px 4px 0 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#fff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Economic Stress Index</div>
-                    <div style={{ fontSize: '9px', color: '#cbd5e0', marginTop: '2px' }}>
-                      {stressSearchUpper ? `${filteredStress.length} of ${fcEconStress.length}` : fcEconStress.length} countries scored — GDP, inflation, unemployment, debt, sanctions, trade, market performance
-                      {compoundRiskCountries.length > 0 && <span style={{ color: '#fc8181' }}> | {compoundRiskCountries.length} compound risk (economic + escalation)</span>}
-                    </div>
+                <div style={{ background: 'linear-gradient(135deg, #2d3748 0%, #4a5568 100%)', margin: '-14px -16px 14px -16px', padding: '12px 16px', borderRadius: '4px 4px 0 0' }}>
+                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#fff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Economic Stress Index</div>
+                  <div style={{ fontSize: '9px', color: '#cbd5e0', marginTop: '2px' }}>
+                    {stressSearchUpper ? `${filteredStress.length} of ${fcEconStress.length}` : fcEconStress.length} countries scored — GDP, inflation, unemployment, debt, sanctions, trade, market performance
+                    {compoundRiskCountries.length > 0 && <span style={{ color: '#fc8181' }}> | {compoundRiskCountries.length} compound risk (economic + escalation)</span>}
                   </div>
-                  <input type="text" placeholder="Search country..." value={fcCountrySearch} onChange={e => setFcCountrySearch(e.target.value)}
-                    style={{ padding: '5px 10px', fontSize: '10px', border: '1px solid #4a5568', borderRadius: '3px', background: '#2d3748', color: '#e2e8f0', width: '160px', outline: 'none' }} />
                 </div>
                 <ResponsiveContainer width="100%" height={Math.max(300, topStressed.length * 24 + 40)}>
                   <BarChart data={topStressed.map(c => ({
