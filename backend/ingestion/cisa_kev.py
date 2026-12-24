@@ -87,13 +87,21 @@ def ingest_cisa_kev() -> int:
             else:
                 new_desc = existing_desc
 
+            kev_date = None
+            if kev["date_added"]:
+                try:
+                    kev_date = datetime.strptime(kev["date_added"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    pass
+
             db.execute(text("""
                 UPDATE cyber_threats
                 SET is_novel = true, novelty_score = 1.0,
                     description = :desc,
-                    severity = GREATEST(severity, 0.85)
+                    severity = GREATEST(severity, 0.85),
+                    first_seen = COALESCE(:kev_date, first_seen)
                 WHERE id = :id
-            """), {"id": threat_id, "desc": new_desc[:2000]})
+            """), {"id": threat_id, "desc": new_desc[:2000], "kev_date": kev_date})
 
             matched += 1
 

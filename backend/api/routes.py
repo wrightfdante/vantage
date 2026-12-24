@@ -568,7 +568,7 @@ def list_cyber_threats(
             q = q.filter(CyberThreat.threat_type == threat_type)
         if country:
             q = q.filter(CyberThreat.attributed_country == country.upper())
-        threats = q.order_by(desc(CyberThreat.created_at)).limit(limit).all()
+        threats = q.order_by(desc(func.coalesce(CyberThreat.first_seen, CyberThreat.created_at))).limit(limit).all()
         return [
             {
                 "id": t.id, "source": t.source, "type": t.threat_type,
@@ -789,10 +789,10 @@ def get_cyber_timeline(
     def _build():
         start = datetime.now(timezone.utc) - timedelta(days=days)
         rows = db.execute(text("""
-            SELECT DATE(created_at) AS day, threat_type, COUNT(*) AS cnt
+            SELECT DATE(COALESCE(first_seen, created_at)) AS day, threat_type, COUNT(*) AS cnt
             FROM cyber_threats
-            WHERE created_at >= :start
-            GROUP BY DATE(created_at), threat_type
+            WHERE COALESCE(first_seen, created_at) >= :start
+            GROUP BY DATE(COALESCE(first_seen, created_at)), threat_type
             ORDER BY day
         """), {"start": start}).fetchall()
         by_day = {}

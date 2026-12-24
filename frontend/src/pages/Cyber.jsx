@@ -123,7 +123,7 @@ export default function CyberPage() {
       if (cveFilter === 'kev' && !kevIds.has(t.cve)) return false
       if (cveFilter === 'critical' && getSev(t.severity) !== 'critical') return false
       return true
-    }).sort((a, b) => (b.severity || 0) - (a.severity || 0)),
+    }).sort((a, b) => new Date(b.first_seen || b.date || 0) - new Date(a.first_seen || a.date || 0)),
     [threats, cveSearch, cveFilter, kevIds]
   )
 
