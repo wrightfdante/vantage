@@ -15,6 +15,7 @@ import html as _html
 import logging
 import math
 import re as _re
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
@@ -1797,6 +1798,8 @@ def resolve_entities(similarity_threshold: float = 0.85) -> dict[str, int]:
 # 11. Escalation Forecasting
 # ===================================================================
 
+_forecast_cache: dict[str, Any] = {"result": None, "expires": 0.0, "key": ""}
+
 
 def forecast_escalation(
     days_lookback: int = 30,
@@ -1817,6 +1820,14 @@ def forecast_escalation(
     from sqlalchemy import text
 
     db: Session = SessionLocal()
+
+    cache_key = f"{days_lookback}:{days_forecast}"
+    if (_forecast_cache["result"] is not None
+            and time.time() < _forecast_cache["expires"]
+            and _forecast_cache["key"] == cache_key):
+        db.close()
+        return _forecast_cache["result"]
+
     forecasts: list[dict[str, Any]] = []
 
     try:
@@ -1832,31 +1843,80 @@ def forecast_escalation(
         for p in db.query(CountryProfile).all():
             profiles[p.country_code] = p
 
-        # ── 2. GDELT events grouped by country ──
-        events = (
-            db.query(GeopoliticalEvent)
-            .filter(GeopoliticalEvent.event_date >= lookback_start)
-            .all()
-        )
+        # ── 2. GDELT events aggregated by country (SQL) ──
         CONFLICT_CATS = {"armed_conflict", "protest", "terrorism"}
-        gdelt_by_country: dict[str, list] = defaultdict(list)
-        for ev in events:
-            cc = ev.country_code or ev.actor1_country
-            if cc and len(cc) == 3:
-                gdelt_by_country[cc].append(ev)
+        d7 = now - timedelta(days=7)
+        gdelt_agg: dict[str, dict] = {}
+        rows = db.execute(text("""
+            SELECT
+                COALESCE(country_code, actor1_country) AS cc,
+                COUNT(*) AS total,
+                SUM(CASE WHEN event_category IN ('armed_conflict','protest','terrorism') THEN 1 ELSE 0 END) AS conflict_count,
+                AVG(goldstein_scale) AS avg_goldstein,
+                SUM(CASE WHEN goldstein_scale IS NOT NULL THEN 1 ELSE 0 END) AS goldstein_count,
+                SUM(CASE WHEN event_date >= :d7 THEN 1 ELSE 0 END) AS recent_count
+            FROM geopolitical_events
+            WHERE event_date >= :start
+              AND COALESCE(country_code, actor1_country) IS NOT NULL
+              AND LENGTH(COALESCE(country_code, actor1_country)) = 3
+            GROUP BY COALESCE(country_code, actor1_country)
+        """), {"start": lookback_start, "d7": d7}).fetchall()
+        for r in rows:
+            gdelt_agg[r[0]] = {
+                "total": int(r[1]), "conflict_count": int(r[2]),
+                "avg_goldstein": float(r[3]) if r[3] is not None else 0.0,
+                "goldstein_count": int(r[4]), "recent_count": int(r[5]),
+            }
 
-        # ── 3. News articles grouped by country ──
-        articles = (
-            db.query(NewsArticle)
-            .filter(NewsArticle.published_at >= lookback_start)
-            .all()
-        )
+        # ── 3. News articles aggregated by country (SQL) ──
         NEWS_CONFLICT_TYPES = {"conflict", "terrorism", "protest", "cyber_attack"}
-        news_by_country: dict[str, list] = defaultdict(list)
-        for a in articles:
-            for cc in (a.country_codes or []):
-                if cc and len(cc) == 3:
-                    news_by_country[cc].append(a)
+        news_agg: dict[str, dict] = {}
+        rows = db.execute(text("""
+            SELECT
+                cc.code AS country_code,
+                COUNT(*) AS total,
+                AVG(na.sentiment_score) AS avg_sentiment,
+                SUM(CASE WHEN na.sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
+                SUM(CASE WHEN na.event_type IN ('conflict','terrorism','protest','cyber_attack') THEN 1 ELSE 0 END) AS conflict_count
+            FROM news_articles na,
+                 LATERAL jsonb_array_elements_text(na.country_codes) AS cc(code)
+            WHERE na.published_at >= :start
+              AND cc.code IS NOT NULL
+              AND LENGTH(cc.code) = 3
+            GROUP BY cc.code
+        """), {"start": lookback_start}).fetchall()
+        for r in rows:
+            news_agg[r[0]] = {
+                "total": int(r[1]),
+                "avg_sentiment": float(r[2]) if r[2] is not None else 0.0,
+                "sentiment_count": int(r[3]), "conflict_count": int(r[4]),
+            }
+
+        # Pressure tags — load only articles that have them
+        pressure_by_country: dict[str, dict] = {}
+        pressure_rows = db.execute(text("""
+            SELECT na.country_codes, na.pressure_tags
+            FROM news_articles na
+            WHERE na.published_at >= :start
+              AND na.pressure_tags IS NOT NULL
+              AND jsonb_array_length(na.pressure_tags) > 0
+        """), {"start": lookback_start}).fetchall()
+        for row in pressure_rows:
+            cc_list = row[0] or []
+            cc_p = None
+            for cc_code in cc_list:
+                if cc_code and len(cc_code) == 3:
+                    cc_p = cc_code
+                    break
+            if not cc_p:
+                continue
+            for pt in (row[1] or []):
+                tag = pt.get("tag") if isinstance(pt, dict) else None
+                if not tag:
+                    continue
+                if cc_p not in pressure_by_country:
+                    pressure_by_country[cc_p] = {}
+                pressure_by_country[cc_p][tag] = pressure_by_country[cc_p].get(tag, 0) + 1
 
         # ── 4. Active conflict zones ──
         # Only primary_country gets full intensity. countries_involved
@@ -1999,26 +2059,7 @@ def forecast_escalation(
         except Exception:
             pass
 
-        # ── 9. Pressure tag aggregation ──
-        pressure_by_country: dict[str, dict] = {}
-        try:
-            for a in articles:
-                cc_p = None
-                for cc_code in (a.country_codes or []):
-                    if cc_code and len(cc_code) == 3:
-                        cc_p = cc_code
-                        break
-                if not cc_p:
-                    continue
-                for pt in (a.pressure_tags or []):
-                    tag = pt.get("tag")
-                    if not tag:
-                        continue
-                    if cc_p not in pressure_by_country:
-                        pressure_by_country[cc_p] = {}
-                    pressure_by_country[cc_p][tag] = pressure_by_country[cc_p].get(tag, 0) + 1
-        except Exception:
-            pass
+        # ── 9. Pressure tag aggregation (done in SQL section above) ──
 
         # ── 10. Policy activity signal ──
         policy_intensity: dict[str, float] = {}
@@ -2041,8 +2082,8 @@ def forecast_escalation(
         # ── Collect all country codes that appear in any source ──
         all_codes = (
             set(profiles.keys())
-            | set(gdelt_by_country.keys())
-            | set(news_by_country.keys())
+            | set(gdelt_agg.keys())
+            | set(news_agg.keys())
             | conflict_countries
         )
 
@@ -2051,38 +2092,28 @@ def forecast_escalation(
                 continue
 
             profile = profiles.get(cc)
-            g_events = gdelt_by_country.get(cc, [])
-            n_articles = news_by_country.get(cc, [])
+            ga = gdelt_agg.get(cc)
+            na = news_agg.get(cc)
+            g_total = ga["total"] if ga else 0
+            n_total = na["total"] if na else 0
 
-            # Skip countries with almost no data
-            if not profile and len(g_events) < 3 and len(n_articles) < 2:
+            if not profile and g_total < 3 and n_total < 2:
                 continue
 
             # ── A. Profile risk (0-1) ──
-            # Use the same overall_risk stored in country_profiles so
-            # the forecast stays anchored to the overview dashboard.
             if profile:
                 profile_risk = (profile.overall_risk or 0) / 100.0
             else:
                 profile_risk = 0.0
 
             # ── B. GDELT conflict signal (0-1) ──
-            if g_events and len(g_events) >= 5:
-                conflict_count = sum(
-                    1 for ev in g_events
-                    if (ev.event_category or "").lower() in CONFLICT_CATS
-                )
-                gdelt_conflict_ratio = conflict_count / len(g_events)
-                all_goldstein = [
-                    ev.goldstein_scale for ev in g_events
-                    if ev.goldstein_scale is not None
-                ]
-                avg_goldstein = float(np.mean(all_goldstein)) if all_goldstein else 0.0
+            if ga and g_total >= 5:
+                gdelt_conflict_ratio = ga["conflict_count"] / g_total
+                avg_goldstein = ga["avg_goldstein"]
                 goldstein_signal = max(0.0, min(1.0, (5.0 - avg_goldstein) / 10.0))
                 gdelt_signal = 0.5 * gdelt_conflict_ratio + 0.5 * goldstein_signal
-            elif g_events:
-                all_goldstein = [ev.goldstein_scale for ev in g_events if ev.goldstein_scale is not None]
-                avg_goldstein = float(np.mean(all_goldstein)) if all_goldstein else 0.0
+            elif ga:
+                avg_goldstein = ga["avg_goldstein"]
                 gdelt_conflict_ratio = 0.0
                 gdelt_signal = 0.0
             else:
@@ -2091,26 +2122,15 @@ def forecast_escalation(
                 avg_goldstein = 0.0
 
             # ── C. News sentiment signal (0-1) ──
-            if n_articles and len(n_articles) >= 3:
-                sentiments = [
-                    a.sentiment_score for a in n_articles
-                    if a.sentiment_score is not None
-                ]
-                avg_news_sentiment = float(np.mean(sentiments)) if sentiments else 0.0
+            if na and n_total >= 3:
+                avg_news_sentiment = na["avg_sentiment"]
                 news_sentiment_risk = max(0.0, min(1.0, (0.0 - avg_news_sentiment) / 1.0))
-
-                news_conflict_count = sum(
-                    1 for a in n_articles
-                    if (a.event_type or "").lower() in NEWS_CONFLICT_TYPES
-                )
-                news_conflict_ratio = news_conflict_count / len(n_articles)
-
+                news_conflict_ratio = na["conflict_count"] / n_total
                 news_signal = 0.6 * news_sentiment_risk + 0.4 * news_conflict_ratio
-                if len(n_articles) < 10:
-                    news_signal *= len(n_articles) / 10.0
-            elif n_articles:
-                sentiments = [a.sentiment_score for a in n_articles if a.sentiment_score is not None]
-                avg_news_sentiment = float(np.mean(sentiments)) if sentiments else 0.0
+                if n_total < 10:
+                    news_signal *= n_total / 10.0
+            elif na:
+                avg_news_sentiment = na["avg_sentiment"]
                 news_conflict_ratio = 0.0
                 news_signal = 0.0
             else:
@@ -2140,10 +2160,9 @@ def forecast_escalation(
             sanctions_signal = min(1.0, sc / max(max_sanctions * 0.3, 1))
 
             # ── F. Event volume spike (normalised) ──
-            if g_events:
-                d7 = now - timedelta(days=7)
-                recent_count = sum(1 for ev in g_events if ev.event_date and ev.event_date >= d7)
-                prior_count = len(g_events) - recent_count
+            if ga and g_total > 0:
+                recent_count = ga["recent_count"]
+                prior_count = g_total - recent_count
                 prior_daily = prior_count / max(days_lookback - 7, 1)
                 recent_daily = recent_count / 7.0
                 if prior_daily > 0:
@@ -2208,12 +2227,12 @@ def forecast_escalation(
                 v for k, v in cc_pressures.items() if k in HIGH_RISK_PRESSURES
             )
             if pressure_total > 0:
-                article_scale = 1 + 2 * math.log1p(len(n_articles))
+                article_scale = 1 + 2 * math.log1p(n_total)
                 pressure_diversity = min(1.0, len(cc_pressures) / article_scale)
-                pressure_intensity = min(1.0, high_risk_pressure_count / max(len(n_articles), 1))
+                pressure_intensity = min(1.0, high_risk_pressure_count / max(n_total, 1))
                 pressure_signal = 0.3 * pressure_diversity + 0.7 * pressure_intensity
-                if len(n_articles) < 10:
-                    pressure_signal *= len(n_articles) / 10.0
+                if n_total < 10:
+                    pressure_signal *= n_total / 10.0
             else:
                 pressure_signal = 0.0
 
@@ -2261,8 +2280,8 @@ def forecast_escalation(
                 "country_name": country_names.get(cc, cc),
                 "risk_score": risk,
                 "trend": trend_label,
-                "event_count": len(g_events),
-                "news_count": len(n_articles),
+                "event_count": g_total,
+                "news_count": n_total,
                 "has_active_conflict": cc in conflict_countries,
                 "conflict_event_count": ce_count,
                 "fatalities": ce_fatal,
@@ -2303,6 +2322,10 @@ def forecast_escalation(
             })
 
         forecasts.sort(key=lambda f: f["risk_score"], reverse=True)
+
+        _forecast_cache["result"] = forecasts
+        _forecast_cache["expires"] = time.time() + 600
+        _forecast_cache["key"] = cache_key
 
     except Exception:
         logger.exception("Escalation forecasting failed")

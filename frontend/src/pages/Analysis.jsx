@@ -159,24 +159,23 @@ export default function AnalysisPage() {
       fetch('/api/compound-risks').then(r => r.json()).catch(() => []),
       fetch('/api/cyber/stats').then(r => r.json()).catch(() => null),
       fetch('/api/cyber/actors').then(r => r.json()).catch(() => []),
-      fetch('/api/explore/situations').then(r => r.json()).catch(() => []),
-      fetch('/api/timeline?days=14').then(r => r.json()).catch(() => []),
       fetch('/api/dashboard').then(r => r.json()).catch(() => null),
       fetch('/api/analysis/commodity-prices?days=30').then(r => r.json()).catch(() => ({})),
-    ]).then(([countries, hm, cf, cr, cs, ca, sit, tl, db, comPrices]) => {
+    ]).then(([countries, hm, cf, cr, cs, ca, db, comPrices]) => {
       setAllCountries(Array.isArray(countries) ? countries : [])
       setHeatmap(Array.isArray(hm) ? hm : [])
       setConflicts(Array.isArray(cf) ? cf : [])
       setCompoundRisks(Array.isArray(cr) ? cr : [])
       setCyberStats(cs)
       setCyberActors(Array.isArray(ca) ? ca : [])
-      setSituations(Array.isArray(sit) ? sit : [])
-      setTimeline(Array.isArray(tl) ? tl : [])
       setDashboard(db)
       setCommodityPrices(comPrices && typeof comPrices === 'object' ? comPrices : {})
       setLoading(false)
       if (initialTab === 1) loadIntelData()
     })
+    // Slower endpoints load in background after page renders
+    fetch('/api/timeline?days=14').then(r => r.json()).then(tl => setTimeline(Array.isArray(tl) ? tl : [])).catch(() => {})
+    fetch('/api/explore/situations').then(r => r.json()).then(sit => setSituations(Array.isArray(sit) ? sit : [])).catch(() => {})
   }, [])
 
   const loadIntelData = useCallback(() => {

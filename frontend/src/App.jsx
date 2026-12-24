@@ -170,7 +170,8 @@ export default function App() {
     const ensureArray = v => Array.isArray(v) ? v : []
     const safeJson = (p) => p.then(r => r.ok ? r.json() : null).catch(() => null)
 
-    const results = await Promise.all([
+    // Fast batch — renders dashboard immediately (<500ms)
+    const fast = await Promise.all([
       safeJson(fetch('/api/dashboard')),
       safeJson(fetch('/api/alerts?days=3&limit=30')),
       safeJson(fetch('/api/cyber?days=3&limit=30')),
@@ -178,18 +179,13 @@ export default function App() {
       safeJson(fetch('/api/countries')),
       safeJson(fetch(`/api/news?days=${timeRange}&limit=30`)),
       safeJson(fetch('/api/conflicts?status=active_combat')),
-      safeJson(fetch(`/api/timeline?days=${timeRange}`)),
       safeJson(fetch('/api/stats/sparklines')),
       safeJson(fetch('/api/explore/categories')),
-      safeJson(fetch('/api/explore/situations')),
-      Promise.resolve(null),
       safeJson(fetch('/api/political/overview')),
       safeJson(fetch('/api/compound-risks')),
-      safeJson(fetch('/api/analysis/escalation-forecast')),
       safeJson(fetch('/api/analysis/commodity-prices?days=1')),
     ])
-
-    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, , pol, cr, esc, mkt] = results
+    const [d, a, t, h, c, n, cf, sp, cat, pol, cr, mkt] = fast
     if (d) setDashboard(d)
     setAlerts(ensureArray(a))
     setThreats(ensureArray(t))
@@ -197,15 +193,23 @@ export default function App() {
     setCountries(ensureArray(c))
     setNews(ensureArray(n))
     setConflicts(ensureArray(cf))
-    setTimeline(ensureArray(tl))
     setLastUpdate(new Date())
     if (sp) setSparklines(sp)
     if (cat) setCategories(cat)
-    if (sit) setSituations(sit)
     if (pol) setPoliticalOverview(pol)
     if (cr) setCompoundRisks(cr)
-    if (esc) setEscalation(esc)
     if (mkt && typeof mkt === 'object') setMarketData(mkt)
+
+    // Slow batch — fills in asynchronously after dashboard renders
+    Promise.all([
+      safeJson(fetch('/api/analysis/escalation-forecast')),
+      safeJson(fetch(`/api/timeline?days=${timeRange}`)),
+      safeJson(fetch('/api/explore/situations')),
+    ]).then(([esc, tl, sit]) => {
+      if (esc) setEscalation(esc)
+      if (tl) setTimeline(ensureArray(tl))
+      if (sit) setSituations(sit)
+    })
   }
 
   const handleSearch = q => {

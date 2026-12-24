@@ -1,5 +1,7 @@
 import logging
 import math
+import threading
+import time as _time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -11,6 +13,21 @@ from backend.database import get_db
 from backend.api.auth import require_user
 
 logger = logging.getLogger("vantage.routes")
+
+_cache_store: dict[str, tuple[float, any]] = {}
+_cache_lock = threading.Lock()
+
+def _cached(key: str, ttl: int, fn):
+    now = _time.time()
+    with _cache_lock:
+        if key in _cache_store:
+            ts, val = _cache_store[key]
+            if now - ts < ttl:
+                return val
+    result = fn()
+    with _cache_lock:
+        _cache_store[key] = (now, result)
+    return result
 
 
 def _clean(v):
@@ -62,76 +79,60 @@ def _build_topic_filter(topic_terms, columns):
 
 @router.get("/dashboard")
 def get_dashboard(db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc)
-    d7 = now - timedelta(days=7)
-    d1 = now - timedelta(days=1)
+    def _build():
+        now = datetime.now(timezone.utc)
+        d7 = now - timedelta(days=7)
+        d1 = now - timedelta(days=1)
 
-    event_count_7d = db.query(GeopoliticalEvent).filter(GeopoliticalEvent.event_date >= d7).count()
-    cyber_count_7d = db.query(CyberThreat).filter(CyberThreat.created_at >= d7).count()
-    alert_count_24h = db.query(Alert).filter(Alert.created_at >= d1, Alert.acknowledged.is_(None)).count()
-    correlation_count = db.query(Correlation).filter(Correlation.is_active == True).count()
+        try:
+            row = db.execute(text("""
+                SELECT
+                    (SELECT COUNT(*) FROM geopolitical_events WHERE event_date >= :d7),
+                    (SELECT COUNT(*) FROM cyber_threats WHERE created_at >= :d7),
+                    (SELECT COUNT(*) FROM alerts WHERE created_at >= :d1 AND acknowledged IS NULL),
+                    (SELECT COUNT(*) FROM correlations WHERE is_active = true),
+                    (SELECT COUNT(*) FROM news_articles WHERE published_at >= :d7),
+                    (SELECT COUNT(*) FROM conflict_zones WHERE status = 'active_combat'),
+                    (SELECT COUNT(*) FROM conflict_zones WHERE status = 'escalating'),
+                    (SELECT COUNT(*) FROM sanction_entries WHERE active = true),
+                    (SELECT COUNT(*) FROM political_leaders)
+            """), {"d7": d7, "d1": d1}).fetchone()
+            event_count_7d, cyber_count_7d, alert_count_24h, correlation_count, \
+                news_count, conflict_count, escalating_count, sanction_count, actor_count = row
+        except Exception:
+            event_count_7d = cyber_count_7d = alert_count_24h = correlation_count = 0
+            news_count = conflict_count = escalating_count = sanction_count = actor_count = 0
 
-    top_risk_q = db.query(CountryProfile, Country.name).outerjoin(Country, CountryProfile.country_code == Country.code).order_by(desc(CountryProfile.overall_risk)).limit(10).all()
-    top_risk_countries = [(p, name) for p, name in top_risk_q]
+        top_risk_q = db.query(CountryProfile, Country.name).outerjoin(Country, CountryProfile.country_code == Country.code).order_by(desc(CountryProfile.overall_risk)).limit(10).all()
+        top_risk_countries = [(p, name) for p, name in top_risk_q]
 
-    # News article count -- use published_at for accuracy (ingested_at inflates with backfills)
-    news_count = 0
-    try:
-        news_count = db.query(NewsArticle).filter(NewsArticle.published_at >= d7).count()
-    except Exception:
-        pass
-
-    # Active conflict zones — count only kinetic conflicts for consistency with /api/conflicts?status=active_combat
-    conflict_count = 0
-    escalating_count = 0
-    try:
-        conflict_count = db.query(ConflictZone).filter(ConflictZone.status == 'active_combat').count()
-        escalating_count = db.query(ConflictZone).filter(ConflictZone.status == 'escalating').count()
-    except Exception:
-        pass
-
-    # Sanctions count
-    sanction_count = 0
-    try:
-        from backend.ingestion.sanctions import SanctionEntry
-        sanction_count = db.query(SanctionEntry).filter(SanctionEntry.active == True).count()
-    except Exception:
-        pass
-
-    # Tracked actors (people: political leaders + extracted persons)
-    actor_count = 0
-    try:
-        from backend.models.political import PoliticalLeader
-        actor_count = db.query(PoliticalLeader).count()
-    except Exception:
-        pass
-
-    return {
-        "stats": {
-            "events_7d": event_count_7d,
-            "cyber_threats_7d": cyber_count_7d,
-            "active_alerts": alert_count_24h,
-            "active_correlations": correlation_count,
-            "news_articles_7d": news_count,
-            "active_conflicts": conflict_count,
-            "escalating_conflicts": escalating_count,
-            "active_sanctions": sanction_count,
-            "tracked_actors": actor_count,
-        },
-        "top_risk_countries": [
-            {
-                "code": p.country_code,
-                "name": name or p.country_code,
-                "overall_risk": p.overall_risk,
-                "conflict_risk": p.conflict_risk,
-                "cyber_risk": p.cyber_risk,
-                "economic_risk": p.economic_risk,
-                "political_risk": p.political_risk,
-                "assessment": p.assessment,
-            }
-            for p, name in top_risk_countries
-        ],
-    }
+        return {
+            "stats": {
+                "events_7d": event_count_7d,
+                "cyber_threats_7d": cyber_count_7d,
+                "active_alerts": alert_count_24h,
+                "active_correlations": correlation_count,
+                "news_articles_7d": news_count,
+                "active_conflicts": conflict_count,
+                "escalating_conflicts": escalating_count,
+                "active_sanctions": sanction_count,
+                "tracked_actors": actor_count,
+            },
+            "top_risk_countries": [
+                {
+                    "code": p.country_code,
+                    "name": name or p.country_code,
+                    "overall_risk": p.overall_risk,
+                    "conflict_risk": p.conflict_risk,
+                    "cyber_risk": p.cyber_risk,
+                    "economic_risk": p.economic_risk,
+                    "political_risk": p.political_risk,
+                    "assessment": p.assessment,
+                }
+                for p, name in top_risk_countries
+            ],
+        }
+    return _cached("dashboard", 60, _build)
 
 
 # --- Countries ---
@@ -560,34 +561,33 @@ def list_cyber_threats(
     limit: int = Query(default=100, le=500),
     db: Session = Depends(get_db),
 ):
-    start = datetime.now(timezone.utc) - timedelta(days=days)
-    q = db.query(CyberThreat).filter(CyberThreat.created_at >= start)
-
-    if threat_type:
-        q = q.filter(CyberThreat.threat_type == threat_type)
-    if country:
-        q = q.filter(CyberThreat.attributed_country == country.upper())
-
-    threats = q.order_by(desc(CyberThreat.created_at)).limit(limit).all()
-
-    return [
-        {
-            "id": t.id, "source": t.source, "type": t.threat_type,
-            "name": t.name, "description": t.description,
-            "severity": t.severity, "cvss_score": t.cvss_score, "cve": t.cve_id,
-            "ioc_type": t.ioc_type, "ioc_value": t.ioc_value,
-            "attributed_country": t.attributed_country,
-            "attributed_actor": t.attributed_actor,
-            "malware_family": t.malware_family,
-            "mitre_tactics": t.mitre_tactics, "mitre_techniques": t.mitre_techniques,
-            "target_sectors": t.target_sectors, "target_countries": t.target_countries,
-            "source_url": t.source_url,
-            "first_seen": t.first_seen.isoformat() if t.first_seen else None,
-            "last_seen": t.last_seen.isoformat() if t.last_seen else None,
-            "date": t.created_at.isoformat(),
-        }
-        for t in threats
-    ]
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        q = db.query(CyberThreat).filter(CyberThreat.created_at >= start)
+        if threat_type:
+            q = q.filter(CyberThreat.threat_type == threat_type)
+        if country:
+            q = q.filter(CyberThreat.attributed_country == country.upper())
+        threats = q.order_by(desc(CyberThreat.created_at)).limit(limit).all()
+        return [
+            {
+                "id": t.id, "source": t.source, "type": t.threat_type,
+                "name": t.name, "description": t.description,
+                "severity": t.severity, "cvss_score": t.cvss_score, "cve": t.cve_id,
+                "ioc_type": t.ioc_type, "ioc_value": t.ioc_value,
+                "attributed_country": t.attributed_country,
+                "attributed_actor": t.attributed_actor,
+                "malware_family": t.malware_family,
+                "mitre_tactics": t.mitre_tactics, "mitre_techniques": t.mitre_techniques,
+                "target_sectors": t.target_sectors, "target_countries": t.target_countries,
+                "source_url": t.source_url,
+                "first_seen": t.first_seen.isoformat() if t.first_seen else None,
+                "last_seen": t.last_seen.isoformat() if t.last_seen else None,
+                "date": t.created_at.isoformat(),
+            }
+            for t in threats
+        ]
+    return _cached(f"cyber:{threat_type}:{country}:{days}:{limit}", 60, _build)
 
 
 # --- Cyber Attributions (APT/threat actor profiles) ---
@@ -791,24 +791,23 @@ def list_alerts(
     limit: int = Query(default=50, le=200),
     db: Session = Depends(get_db),
 ):
-    start = datetime.now(timezone.utc) - timedelta(days=days)
-    q = db.query(Alert).filter(Alert.created_at >= start)
-
-    if domain:
-        q = q.filter(Alert.domain == domain)
-
-    alerts = q.order_by(desc(Alert.severity), desc(Alert.created_at)).limit(limit).all()
-
-    return [
-        {
-            "id": a.id, "type": a.alert_type, "severity": a.severity,
-            "domain": a.domain, "title": a.title, "description": a.description,
-            "country": a.country_code, "evidence": a.evidence,
-            "date": a.created_at.isoformat(),
-            "acknowledged": a.acknowledged.isoformat() if a.acknowledged else None,
-        }
-        for a in alerts
-    ]
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        q = db.query(Alert).filter(Alert.created_at >= start)
+        if domain:
+            q = q.filter(Alert.domain == domain)
+        alerts = q.order_by(desc(Alert.severity), desc(Alert.created_at)).limit(limit).all()
+        return [
+            {
+                "id": a.id, "type": a.alert_type, "severity": a.severity,
+                "domain": a.domain, "title": a.title, "description": a.description,
+                "country": a.country_code, "evidence": a.evidence,
+                "date": a.created_at.isoformat(),
+                "acknowledged": a.acknowledged.isoformat() if a.acknowledged else None,
+            }
+            for a in alerts
+        ]
+    return _cached(f"alerts:{domain}:{days}:{limit}", 60, _build)
 
 
 # --- Correlations ---
@@ -882,23 +881,24 @@ def list_correlations(
 
 @router.get("/heatmap")
 def get_heatmap(db: Session = Depends(get_db)):
-    profiles = db.query(CountryProfile).all()
-    countries = {c.code: c for c in db.query(Country).all()}
-
-    return [
-        {
-            "code": p.country_code,
-            "code_2": countries[p.country_code].code_2 if p.country_code in countries else None,
-            "name": countries[p.country_code].name if p.country_code in countries else p.country_code,
-            "lat": countries[p.country_code].latitude if p.country_code in countries else None,
-            "lon": countries[p.country_code].longitude if p.country_code in countries else None,
-            "overall_risk": p.overall_risk,
-            "conflict_risk": p.conflict_risk,
-            "cyber_risk": p.cyber_risk,
-            "economic_risk": p.economic_risk,
-        }
-        for p in profiles
-    ]
+    def _build():
+        profiles = db.query(CountryProfile).all()
+        countries = {c.code: c for c in db.query(Country).all()}
+        return [
+            {
+                "code": p.country_code,
+                "code_2": countries[p.country_code].code_2 if p.country_code in countries else None,
+                "name": countries[p.country_code].name if p.country_code in countries else p.country_code,
+                "lat": countries[p.country_code].latitude if p.country_code in countries else None,
+                "lon": countries[p.country_code].longitude if p.country_code in countries else None,
+                "overall_risk": p.overall_risk,
+                "conflict_risk": p.conflict_risk,
+                "cyber_risk": p.cyber_risk,
+                "economic_risk": p.economic_risk,
+            }
+            for p in profiles
+        ]
+    return _cached("heatmap", 300, _build)
 
 
 # --- Leader detail with related articles ---
@@ -1496,70 +1496,49 @@ def get_timeline(
     days: int = Query(default=7, le=400),
     db: Session = Depends(get_db),
 ):
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
 
-    start = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = db.execute(text("""
+            SELECT day, source, event_type, cnt, sentiment_count, sentiment_sum FROM (
+                SELECT DATE(published_at) AS day, 'news' AS source, event_type,
+                       COUNT(*) AS cnt,
+                       SUM(CASE WHEN sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
+                       SUM(sentiment_score) AS sentiment_sum
+                FROM news_articles WHERE published_at >= :start
+                GROUP BY DATE(published_at), event_type
+                UNION ALL
+                SELECT DATE(created_at) AS day, 'cyber' AS source, 'cyber_threat' AS event_type,
+                       COUNT(*) AS cnt, 0, 0
+                FROM cyber_threats WHERE created_at >= :start
+                GROUP BY DATE(created_at)
+                UNION ALL
+                SELECT DATE(created_at) AS day, 'alert' AS source, 'alert' AS event_type,
+                       COUNT(*) AS cnt, 0, 0
+                FROM alerts WHERE created_at >= :start
+                GROUP BY DATE(created_at)
+            ) combined ORDER BY day
+        """), {"start": start}).fetchall()
 
-    rows = db.execute(text("""
-        SELECT
-            DATE(published_at) AS day,
-            event_type,
-            COUNT(*) AS article_count,
-            AVG(sentiment_score) AS avg_sentiment,
-            SUM(CASE WHEN sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
-            SUM(sentiment_score) AS sentiment_sum
-        FROM news_articles
-        WHERE published_at >= :start
-        GROUP BY DATE(published_at), event_type
-        ORDER BY day
-    """), {"start": start}).fetchall()
+        by_day = {}
+        _sent_accum = {}
+        for r in rows:
+            day_str = str(r[0])
+            if day_str not in by_day:
+                by_day[day_str] = {"date": day_str, "total": 0, "avg_sentiment": 0, "types": {}}
+                _sent_accum[day_str] = {"sum": 0.0, "count": 0}
+            by_day[day_str]["types"][r[2] or "unknown"] = r[3]
+            if r[1] == 'news':
+                by_day[day_str]["total"] += r[3]
+                _sent_accum[day_str]["count"] += (r[4] or 0)
+                _sent_accum[day_str]["sum"] += float(r[5] or 0)
 
-    by_day = {}
-    _sent_accum = {}
-    for r in rows:
-        day_str = str(r[0])
-        if day_str not in by_day:
-            by_day[day_str] = {"date": day_str, "total": 0, "avg_sentiment": 0, "types": {}}
-            _sent_accum[day_str] = {"sum": 0.0, "count": 0}
-        by_day[day_str]["types"][r[1] or "unknown"] = r[2]
-        by_day[day_str]["total"] += r[2]
-        _sent_accum[day_str]["count"] += (r[4] or 0)
-        _sent_accum[day_str]["sum"] += float(r[5] or 0)
+        for day_str, acc in _sent_accum.items():
+            if acc["count"] > 0:
+                by_day[day_str]["avg_sentiment"] = round(acc["sum"] / acc["count"], 3)
 
-    for day_str, acc in _sent_accum.items():
-        if acc["count"] > 0:
-            by_day[day_str]["avg_sentiment"] = round(acc["sum"] / acc["count"], 3)
-
-    # Also get cyber threat volume per day
-    cyber_rows = db.execute(text("""
-        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
-        FROM cyber_threats
-        WHERE created_at >= :start
-        GROUP BY DATE(created_at)
-        ORDER BY day
-    """), {"start": start}).fetchall()
-
-    for r in cyber_rows:
-        day_str = str(r[0])
-        if day_str not in by_day:
-            by_day[day_str] = {"date": day_str, "total": 0, "avg_sentiment": 0, "types": {}}
-        by_day[day_str]["types"]["cyber_threat"] = r[1]
-
-    # Also get alert volume per day
-    alert_rows = db.execute(text("""
-        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
-        FROM alerts
-        WHERE created_at >= :start
-        GROUP BY DATE(created_at)
-        ORDER BY day
-    """), {"start": start}).fetchall()
-
-    for r in alert_rows:
-        day_str = str(r[0])
-        if day_str not in by_day:
-            by_day[day_str] = {"date": day_str, "total": 0, "avg_sentiment": 0, "types": {}}
-        by_day[day_str]["types"]["alert"] = r[1]
-
-    return sorted(by_day.values(), key=lambda x: x["date"])
+        return sorted(by_day.values(), key=lambda x: x["date"])
+    return _cached(f"timeline:{days}", 120, _build)
 
 
 # --- Explore: Stories (GDELT Cloud equivalent) ---
@@ -1588,13 +1567,33 @@ def explore_stories(
     days: int = Query(default=1, le=30),
     db: Session = Depends(get_db),
 ):
+    cache_key = f"stories:{sort}:{type}:{place}:{days}"
+    def _build():
+        return _build_stories(sort, type, place, days, db)
+    return _cached(cache_key, 120, _build)
 
+
+def _build_stories(sort, type, place, days, db):
     start = datetime.now(timezone.utc) - timedelta(days=days)
 
-    # Build clustered stories from NewsCluster
-    clusters = db.query(NewsCluster).filter(
+    cluster_q = db.query(NewsCluster).filter(
         NewsCluster.latest_article_date >= start,
-    ).all()
+    )
+    if type or place:
+        matching_cluster_ids_q = db.query(NewsClusterArticle.cluster_id).join(
+            NewsArticle, NewsClusterArticle.article_id == NewsArticle.id
+        )
+        if type:
+            matching_cluster_ids_q = matching_cluster_ids_q.filter(NewsArticle.event_type == type)
+        if place:
+            matching_cluster_ids_q = matching_cluster_ids_q.filter(
+                (NewsArticle.primary_country == place.upper()) |
+                (NewsArticle.country_codes.cast(Text).contains(place.upper()))
+            )
+        matching_ids = matching_cluster_ids_q.distinct().subquery()
+        cluster_q = cluster_q.filter(NewsCluster.id.in_(db.query(matching_ids.c.cluster_id)))
+
+    clusters = cluster_q.limit(200).all()
 
     if not clusters:
         cluster_articles_map = {}
@@ -1625,18 +1624,6 @@ def explore_stories(
         if not articles:
             continue
         article_ids = [a.id for a in articles]
-
-        if type and not any(a.event_type == type for a in articles):
-            continue
-        if place:
-            match = False
-            for a in articles:
-                cc = a.country_codes or []
-                if place.upper() in cc or a.primary_country == place.upper():
-                    match = True
-                    break
-            if not match:
-                continue
 
         lead = max(articles, key=lambda a: a.published_at or datetime.min.replace(tzinfo=timezone.utc))
         sources = list({a.source_name for a in articles})
@@ -1812,7 +1799,12 @@ def explore_situations(
     days: int = Query(default=7, le=30),
     db: Session = Depends(get_db),
 ):
+    def _build():
+        return _build_situations(days, db)
+    return _cached(f"situations:{days}", 120, _build)
 
+
+def _build_situations(days, db):
     start = datetime.now(timezone.utc) - timedelta(days=days)
     now = datetime.now(timezone.utc)
 
@@ -1916,108 +1908,74 @@ def explore_categories(
     days: int = Query(default=1, le=30),
     db: Session = Depends(get_db),
 ):
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = db.query(
+            NewsArticle.event_type, func.count(NewsArticle.id),
+        ).filter(NewsArticle.published_at >= start).group_by(NewsArticle.event_type).all()
 
-    start = datetime.now(timezone.utc) - timedelta(days=days)
-
-    rows = db.query(
-        NewsArticle.event_type,
-        func.count(NewsArticle.id),
-    ).filter(
-        NewsArticle.published_at >= start,
-    ).group_by(NewsArticle.event_type).all()
-
-    total = sum(r[1] for r in rows)
-
-    # Map event types to display-friendly names and colors
-    type_meta = {
-        "conflict": {"label": "Conflict / Security", "color": "#e53e3e"},
-        "cyber_attack": {"label": "Cyber", "color": "#b794f4"},
-        "economic_crisis": {"label": "Economic", "color": "#fbd38d"},
-        "diplomatic": {"label": "Political", "color": "#63b3ed"},
-        "policy": {"label": "Policy", "color": "#4299e1"},
-        "protest": {"label": "Protest", "color": "#fc8181"},
-        "election": {"label": "Election", "color": "#68d391"},
-        "terrorism": {"label": "Terrorism", "color": "#f56565"},
-        "natural_disaster": {"label": "Natural Disaster", "color": "#ed8936"},
-        "cooperation": {"label": "Cooperation", "color": "#38a169"},
-        "unknown": {"label": "Other", "color": "#a0aec0"},
-    }
-
-    categories = []
-    for event_type, count in sorted(rows, key=lambda r: r[1], reverse=True):
-        et = event_type or "unknown"
-        meta = type_meta.get(et, {"label": et.replace("_", " ").title(), "color": "#a0aec0"})
-        categories.append({
-            "type": et,
-            "label": meta["label"],
-            "color": meta["color"],
-            "count": count,
-            "pct": round(count / total * 100, 1) if total else 0,
-        })
-
-    return {"total": total, "categories": categories}
+        total = sum(r[1] for r in rows)
+        type_meta = {
+            "conflict": {"label": "Conflict / Security", "color": "#e53e3e"},
+            "cyber_attack": {"label": "Cyber", "color": "#b794f4"},
+            "economic_crisis": {"label": "Economic", "color": "#fbd38d"},
+            "diplomatic": {"label": "Political", "color": "#63b3ed"},
+            "policy": {"label": "Policy", "color": "#4299e1"},
+            "protest": {"label": "Protest", "color": "#fc8181"},
+            "election": {"label": "Election", "color": "#68d391"},
+            "terrorism": {"label": "Terrorism", "color": "#f56565"},
+            "natural_disaster": {"label": "Natural Disaster", "color": "#ed8936"},
+            "cooperation": {"label": "Cooperation", "color": "#38a169"},
+            "unknown": {"label": "Other", "color": "#a0aec0"},
+        }
+        categories = []
+        for event_type, count in sorted(rows, key=lambda r: r[1], reverse=True):
+            et = event_type or "unknown"
+            meta = type_meta.get(et, {"label": et.replace("_", " ").title(), "color": "#a0aec0"})
+            categories.append({
+                "type": et, "label": meta["label"], "color": meta["color"],
+                "count": count, "pct": round(count / total * 100, 1) if total else 0,
+            })
+        return {"total": total, "categories": categories}
+    return _cached(f"categories:{days}", 120, _build)
 
 
 # --- Stats: Sparklines (7-day daily counts) ---
 
 @router.get("/stats/sparklines")
 def get_sparklines(db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc)
+    def _build():
+        now = datetime.now(timezone.utc)
+        dates = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
 
-    # Generate date list for the last 7 days
-    dates = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+        def _daily_counts(query_text: str) -> list[int]:
+            rows = db.execute(text(query_text), {"start": now - timedelta(days=7)}).fetchall()
+            by_day = {str(r[0]): r[1] for r in rows}
+            return [by_day.get(d, 0) for d in dates]
 
-    def _daily_counts(query_text: str) -> list[int]:
-        rows = db.execute(text(query_text), {"start": now - timedelta(days=7)}).fetchall()
-        by_day = {str(r[0]): r[1] for r in rows}
-        return [by_day.get(d, 0) for d in dates]
+        events = _daily_counts("SELECT DATE(event_date) AS day, COUNT(*) FROM geopolitical_events WHERE event_date >= :start GROUP BY DATE(event_date)")
+        stories = _daily_counts("SELECT DATE(published_at) AS day, COUNT(*) FROM news_articles WHERE published_at >= :start GROUP BY DATE(published_at)")
+        cyber = _daily_counts("SELECT DATE(created_at) AS day, COUNT(*) FROM cyber_threats WHERE created_at >= :start GROUP BY DATE(created_at)")
+        alerts_sp = _daily_counts("SELECT DATE(created_at) AS day, COUNT(*) FROM alerts WHERE created_at >= :start GROUP BY DATE(created_at)")
 
-    events = _daily_counts("""
-        SELECT DATE(event_date) AS day, COUNT(*) FROM geopolitical_events
-        WHERE event_date >= :start GROUP BY DATE(event_date)
-    """)
+        try:
+            from backend.ingestion.sanctions import SanctionEntry
+            total_sanctions = db.query(SanctionEntry).filter(SanctionEntry.active == True).count()
+        except Exception:
+            total_sanctions = 0
 
-    stories = _daily_counts("""
-        SELECT DATE(published_at) AS day, COUNT(*) FROM news_articles
-        WHERE published_at >= :start GROUP BY DATE(published_at)
-    """)
+        conflict = [0] * 7
+        try:
+            conflict = _daily_counts("SELECT DATE(event_date) AS day, COUNT(*) FROM conflict_events WHERE event_date >= :start GROUP BY DATE(event_date)")
+        except Exception:
+            pass
 
-    cyber = _daily_counts("""
-        SELECT DATE(created_at) AS day, COUNT(*) FROM cyber_threats
-        WHERE created_at >= :start GROUP BY DATE(created_at)
-    """)
-
-    alerts = _daily_counts("""
-        SELECT DATE(created_at) AS day, COUNT(*) FROM alerts
-        WHERE created_at >= :start GROUP BY DATE(created_at)
-    """)
-
-    # Sanctions don't change daily meaningfully, use total + 0 sparkline
-    try:
-        from backend.ingestion.sanctions import SanctionEntry
-        total_sanctions = db.query(SanctionEntry).filter(SanctionEntry.active == True).count()
-    except Exception:
-        total_sanctions = 0
-
-    # Conflict events
-    conflict = [0] * 7
-    try:
-        conflict = _daily_counts("""
-            SELECT DATE(event_date) AS day, COUNT(*) FROM conflict_events
-            WHERE event_date >= :start GROUP BY DATE(event_date)
-        """)
-    except Exception:
-        pass
-
-    return {
-        "dates": dates,
-        "events": events,
-        "stories": stories,
-        "cyber_threats": cyber,
-        "alerts": alerts,
-        "sanctions_total": total_sanctions,
-        "conflicts": conflict,
-    }
+        return {
+            "dates": dates, "events": events, "stories": stories,
+            "cyber_threats": cyber, "alerts": alerts_sp,
+            "sanctions_total": total_sanctions, "conflicts": conflict,
+        }
+    return _cached("sparklines", 120, _build)
 
 
 # --- Political Intelligence ---
@@ -2187,9 +2145,13 @@ def political_overview(db: Session = Depends(get_db)):
 # --- Compound Risk Analysis ---
 
 @router.get("/compound-risks")
-def get_compound_risks(
-    db: Session = Depends(get_db),
-):
+def get_compound_risks(db: Session = Depends(get_db)):
+    def _build():
+        return _build_compound_risks(db)
+    return _cached("compound-risks", 300, _build)
+
+
+def _build_compound_risks(db):
     profiles = db.query(CountryProfile).filter(CountryProfile.overall_risk > 0).all()
     countries_map = {c.code: c.name for c in db.query(Country).all()}
 
@@ -2279,7 +2241,7 @@ def get_trending_topics(
     db: Session = Depends(get_db),
 ):
     from backend.analysis.ml_engine import extract_trending_topics
-    return extract_trending_topics(days=days, top_n=limit)
+    return _cached(f"trending:{days}:{limit}", 300, lambda: extract_trending_topics(days=days, top_n=limit))
 
 
 @router.get("/analysis/escalation-forecast")
@@ -2294,7 +2256,8 @@ def get_escalation_forecast(
 ):
     try:
         from backend.analysis.ml_engine import forecast_escalation
-        results = forecast_escalation(days_lookback=days)
+        results = _cached(f"escalation:{days}", 300, lambda: forecast_escalation(days_lookback=days))
+        results = list(results)
 
         if countries:
             codes = set(c.strip().upper() for c in countries.split(",") if c.strip())
@@ -2337,7 +2300,7 @@ def get_escalation_forecast(
 def get_narrative_tracking(days: int = Query(default=14, le=60), country: str = Query(default="")):
     try:
         from backend.analysis.ml_engine import track_narratives
-        results = track_narratives(days=days)
+        results = _cached(f"narratives:{days}", 300, lambda: track_narratives(days=days))
         if country:
             code = country.strip().upper()
             results = [n for n in results if code in (n.get("countries") or [])]

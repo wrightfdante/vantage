@@ -53,6 +53,7 @@ class NewsArticle(Base):
 
     __table_args__ = (
         Index("ix_news_source_url", "source_url", unique=True),
+        Index("ix_news_published_type", "published_at", "event_type"),
     )
 
 
@@ -73,7 +74,7 @@ class NewsCluster(Base):
     is_developing = Column(Boolean, default=True)
 
     first_article_date = Column(DateTime(timezone=True))
-    latest_article_date = Column(DateTime(timezone=True))
+    latest_article_date = Column(DateTime(timezone=True), index=True)
     significance_score = Column(Float)
 
 
