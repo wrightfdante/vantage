@@ -707,7 +707,7 @@ async def run_news_ingestion():
 
     total_new = 0
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "User-Agent": "NewsBlur Feed Fetcher - 1 subscriber - https://newsblur.com",
         "Accept": "application/rss+xml, application/xml, text/xml, */*",
     }
 
@@ -763,7 +763,7 @@ async def run_google_news_continuous():
 
     async with httpx.AsyncClient(
         timeout=30, follow_redirects=True,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"},
+        headers={"User-Agent": "NewsBlur Feed Fetcher - 1 subscriber - https://newsblur.com"},
     ) as client:
         for query_text in GOOGLE_NEWS_QUERIES:
             q = quote(query_text)
