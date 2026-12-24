@@ -1617,7 +1617,7 @@ _valid_country_codes: set[str] | None = None
 def _get_valid_country_codes(db: Session) -> set[str]:
     global _valid_country_codes
     if _valid_country_codes is None:
-        from backend.models.models import Country
+        from backend.models.countries import Country
         _valid_country_codes = {c.code for c in db.query(Country.code).all()}
     return _valid_country_codes
 
