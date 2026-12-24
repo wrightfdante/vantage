@@ -781,6 +781,73 @@ def get_kev_entries(
     ]
 
 
+@router.get("/cyber/timeline")
+def get_cyber_timeline(
+    days: int = Query(default=30, le=90),
+    db: Session = Depends(get_db),
+):
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = db.execute(text("""
+            SELECT DATE(created_at) AS day, threat_type, COUNT(*) AS cnt
+            FROM cyber_threats
+            WHERE created_at >= :start
+            GROUP BY DATE(created_at), threat_type
+            ORDER BY day
+        """), {"start": start}).fetchall()
+        by_day = {}
+        for r in rows:
+            d = str(r[0])
+            if d not in by_day:
+                by_day[d] = {"date": d, "total": 0}
+            by_day[d][r[1] or "other"] = r[2]
+            by_day[d]["total"] += r[2]
+        return sorted(by_day.values(), key=lambda x: x["date"])
+    return _cached(f"cyber_timeline:{days}", 120, _build)
+
+
+@router.get("/cyber/ransomware")
+def get_ransomware_data(
+    days: int = Query(default=90, le=365),
+    db: Session = Depends(get_db),
+):
+    def _build():
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        attacks = db.query(CyberThreat).filter(
+            CyberThreat.threat_type == 'ransomware',
+            CyberThreat.created_at >= start,
+        ).order_by(desc(CyberThreat.created_at)).limit(200).all()
+
+        by_group = {}
+        recent = []
+        for t in attacks:
+            group = t.malware_family or t.attributed_actor or 'Unknown'
+            by_group[group] = by_group.get(group, 0) + 1
+            victim = (t.name or '').replace('Ransomware: ', '').split(' -> ')
+            recent.append({
+                "id": t.id, "group": group,
+                "victim": victim[-1].strip() if len(victim) > 1 else (victim[0].strip() if victim else ''),
+                "date": t.created_at.isoformat(),
+                "description": (t.description or "")[:200],
+                "source_url": t.source_url,
+            })
+
+        daily = db.execute(text("""
+            SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+            FROM cyber_threats
+            WHERE threat_type = 'ransomware' AND created_at >= :start
+            GROUP BY DATE(created_at) ORDER BY day
+        """), {"start": start}).fetchall()
+
+        top_groups = sorted(by_group.items(), key=lambda x: x[1], reverse=True)[:20]
+        return {
+            "total": len(attacks),
+            "attacks": recent,
+            "top_groups": [{"group": g, "count": c} for g, c in top_groups],
+            "daily": [{"date": str(r[0]), "count": r[1]} for r in daily],
+        }
+    return _cached(f"ransomware:{days}", 120, _build)
+
 
 # --- Alerts ---
 
