@@ -1205,6 +1205,7 @@ def _process_single_article(article: NewsArticle, nlp, db: Session) -> None:
 
     # --- Country mapping ---
     gpe_entities = [e["text"] for e in entities if e["label"] == "GPE"]
+    valid_codes = _get_valid_country_codes(db)
     country_codes = []
     for raw_gpe in gpe_entities:
         gpe = raw_gpe.strip().rstrip(".,;:-–—")
@@ -1216,7 +1217,7 @@ def _process_single_article(article: NewsArticle, nlp, db: Session) -> None:
             code = "USA"
         else:
             code = COUNTRY_NAME_MAP.get(gpe) or CITY_TO_COUNTRY.get(gpe)
-        if code and code not in country_codes:
+        if code and code in valid_codes and code not in country_codes:
             country_codes.append(code)
     article.country_codes = country_codes if country_codes else None
     article.primary_country = country_codes[0] if country_codes else None
