@@ -17,7 +17,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Dashboard at `http://localhost:3000`. Populates in about 90 seconds, full NLP enrichment finishes in the background over the next few minutes.
+Dashboard at `http://localhost:3000`. Default login: `admin` / `admin`. Raw data populates in a few minutes, full NLP enrichment and analysis runs in the background over the next 10-15 minutes.
 
 No NVIDIA GPU? Use the CPU override:
 ```bash
@@ -30,8 +30,8 @@ Health check: `curl http://localhost:8000/health`
 
 Everything runs on free public data. No API keys needed out of the box.
 
-**News (90 feeds, balanced global)**
-BBC, CNN, Al Jazeera, RT, France24, DW, Global Times, SCMP, TASS, Anadolu Agency, Haaretz, Middle East Eye, The Hindu, Dawn, NHK, Straits Times, Korea Herald, NYT, Guardian, Washington Post, Times of India, Japan Times, Bangkok Post, MercoPress, plus defense, cyber, finance, humanitarian, and policy/think-tank feeds. 50+ Google News rotating search queries cover every major hotspot and theme.
+**News (90+ feeds, balanced global)**
+BBC, Al Jazeera, France24, DW, Global Times, SCMP, TASS, Anadolu Agency, Middle East Eye, The Hindu, NHK, Straits Times, Korea Herald, NYT, Guardian, Washington Post, Times of India, Japan Times, Bangkok Post, AP (mirror), VOA, plus defense (Defense News, Breaking Defense, Naval News), cyber (BleepingComputer, Krebs, Dark Reading, CISA, The Record), finance (Bloomberg, FT, CNBC, Economist), humanitarian (ReliefWeb, UN News, UNICEF, WHO), and policy/think-tank feeds (Brookings, Carnegie, Crisis Group, Foreign Affairs). 80+ Google News rotating search queries cover every major hotspot and theme.
 
 **Structured data**
 - GDELT v2 -- global event stream every 15 min, CAMEO coded with Goldstein scores
@@ -52,7 +52,7 @@ BBC, CNN, Al Jazeera, RT, France24, DW, Global Times, SCMP, TASS, Anadolu Agency
 flowchart TD
     subgraph COLLECT["Collect"]
         GDELT[GDELT v2]
-        NEWS[70+ RSS / Google News]
+        NEWS[90+ RSS / Google News]
         CYBER[CISA / abuse.ch / MITRE]
         ECON[World Bank / Yahoo Finance]
         SANCTIONS[OFAC / EU / UN]
@@ -113,11 +113,11 @@ Everything works without keys. These add extra coverage:
 
 Three containers: PostgreSQL 17, FastAPI backend (CUDA 12.6 or CPU), React frontend (Vite).
 
-The backend serves the API and runs 25+ scheduled jobs via APScheduler. First boot seeds reference data, fetches all sources concurrently, runs initial analysis, then the scheduler handles continuous updates.
+The backend serves the API and runs 27 scheduled jobs via APScheduler. First boot seeds reference data, fetches all sources in batches, runs initial NLP/ML analysis, then the scheduler takes over for continuous updates. The scheduler is deferred until the initial ingestion completes to avoid duplicate work.
 
 ML: spaCy NER, sentence-transformers (all-MiniLM-L6-v2) for embeddings, scikit-learn for anomaly detection and clustering. GPU accelerated if available, CPU otherwise.
 
-~32 PostgreSQL tables, auto-created on boot. No migrations -- fresh DB or manual ALTER.
+34 PostgreSQL tables, auto-created on boot. No migrations -- fresh DB or manual ALTER.
 
 ## Hardware
 
@@ -126,9 +126,11 @@ Runs on anything with Docker. GPU optional.
 Comfortable: 8+ cores, 16GB RAM, NVIDIA 6GB+ VRAM.
 Minimum: 4 cores, 8GB RAM, no GPU (embeddings will be slower).
 
+The backend container is capped at 12GB to prevent WSL2/Docker memory ballooning.
+
 ## Troubleshooting
 
-- **Dashboard empty** -- wait 90 seconds, watch `docker compose logs -f backend`
-- **Backend restarting** -- DB connection race, healthcheck retries handle it
+- **Dashboard empty** -- initial ingestion takes a few minutes, watch `docker compose logs -f backend`
+- **Backend restarting** -- DB connection race, healthcheck retries handle it (5 min grace period)
 - **No GPU** -- install `nvidia-container-toolkit` or use the CPU compose override
 - **429 errors** -- rate limiting from upstream APIs, resolves on next scheduled run
