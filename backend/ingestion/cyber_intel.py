@@ -44,8 +44,8 @@ MITRE_ATTACK_URL = (
     "enterprise-attack/enterprise-attack.json"
 )
 
-RANSOMWARE_LIVE_VICTIMS_URL = "https://api.ransomware.live/recentvictims"
-RANSOMWARE_LIVE_GROUPS_URL = "https://api.ransomware.live/groups"
+RANSOMWARE_LIVE_VICTIMS_URL = "https://api.ransomware.live/v1/recentvictims"
+RANSOMWARE_LIVE_GROUPS_URL = "https://api.ransomware.live/v1/groups"
 
 NVD_CVE_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
@@ -415,14 +415,17 @@ async def ingest_ransomware_groups() -> int:
 
             first_seen = None
             if discovered:
-                for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-                    try:
-                        first_seen = datetime.strptime(discovered[:26], fmt).replace(
-                            tzinfo=timezone.utc
-                        )
-                        break
-                    except ValueError:
-                        continue
+                try:
+                    first_seen = datetime.fromisoformat(discovered)
+                except (ValueError, TypeError):
+                    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+                        try:
+                            first_seen = datetime.strptime(discovered[:26], fmt).replace(
+                                tzinfo=timezone.utc
+                            )
+                            break
+                        except ValueError:
+                            continue
 
             country_code = KNOWN_ATTRIBUTIONS.get(group_name)
 
@@ -434,6 +437,9 @@ async def ingest_ransomware_groups() -> int:
             victim_country = victim.get("country") or None
             target_countries = [victim_country] if victim_country else None
 
+            raw_desc = (victim.get("description") or "")[:500]
+            desc = raw_desc if raw_desc else f"Ransomware group '{group_name}' claimed victim '{victim_name}'"
+
             threat_rows.append(
                 {
                     "source": "ransomware_live",
@@ -441,10 +447,7 @@ async def ingest_ransomware_groups() -> int:
                     "threat_type": "ransomware",
                     "severity": 0.85,
                     "name": f"Ransomware: {group_name} -> {victim_name}",
-                    "description": (
-                        f"Ransomware group '{group_name}' claimed victim "
-                        f"'{victim_name}'"
-                    ),
+                    "description": desc,
                     "attributed_actor": group_name or None,
                     "attributed_country": country_code,
                     "target_sectors": sector_list,
@@ -457,7 +460,15 @@ async def ingest_ransomware_groups() -> int:
 
         if threat_rows:
             stmt = insert(CyberThreat).values(threat_rows)
-            stmt = stmt.on_conflict_do_nothing(index_elements=["source", "source_id"])
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["source", "source_id"],
+                set_={
+                    "first_seen": stmt.excluded.first_seen,
+                    "description": stmt.excluded.description,
+                    "target_sectors": stmt.excluded.target_sectors,
+                    "target_countries": stmt.excluded.target_countries,
+                },
+            )
             db.execute(stmt)
             count = len(threat_rows)
 

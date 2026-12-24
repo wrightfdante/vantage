@@ -816,7 +816,7 @@ def get_ransomware_data(
         attacks = db.query(CyberThreat).filter(
             CyberThreat.threat_type == 'ransomware',
             CyberThreat.created_at >= start,
-        ).order_by(desc(CyberThreat.created_at)).limit(200).all()
+        ).order_by(desc(func.coalesce(CyberThreat.first_seen, CyberThreat.created_at))).limit(200).all()
 
         by_group = {}
         recent = []
@@ -824,19 +824,24 @@ def get_ransomware_data(
             group = t.malware_family or t.attributed_actor or 'Unknown'
             by_group[group] = by_group.get(group, 0) + 1
             victim = (t.name or '').replace('Ransomware: ', '').split(' -> ')
+            attack_date = t.first_seen or t.created_at
+            sectors = t.target_sectors or []
+            countries = t.target_countries or []
             recent.append({
                 "id": t.id, "group": group,
                 "victim": victim[-1].strip() if len(victim) > 1 else (victim[0].strip() if victim else ''),
-                "date": t.created_at.isoformat(),
-                "description": (t.description or "")[:200],
+                "date": attack_date.isoformat() if attack_date else None,
+                "description": (t.description or "")[:300],
                 "source_url": t.source_url,
+                "sector": sectors[0] if sectors else None,
+                "country": countries[0] if countries else None,
             })
 
         daily = db.execute(text("""
-            SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+            SELECT DATE(COALESCE(first_seen, created_at)) AS day, COUNT(*) AS cnt
             FROM cyber_threats
             WHERE threat_type = 'ransomware' AND created_at >= :start
-            GROUP BY DATE(created_at) ORDER BY day
+            GROUP BY DATE(COALESCE(first_seen, created_at)) ORDER BY day
         """), {"start": start}).fetchall()
 
         top_groups = sorted(by_group.items(), key=lambda x: x[1], reverse=True)[:20]

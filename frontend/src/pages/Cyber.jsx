@@ -721,14 +721,21 @@ export default function CyberPage() {
                   <tr>
                     <th style={s.th}>Victim</th>
                     <th style={s.th}>Ransomware Group</th>
-                    <th style={s.th}>Date</th>
+                    <th style={s.th}>Sector</th>
+                    <th style={s.th}>Country</th>
+                    <th style={s.th}>Discovered</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(ransomware?.attacks || []).map((a, i) => (
                     <tr key={`rwa-${a.id || i}`}>
-                      <td style={{ ...s.td, fontWeight: '600', color: '#1a202c' }}>{a.victim || 'Unknown'}</td>
+                      <td style={{ ...s.td, fontWeight: '600', color: '#1a202c' }}>
+                        {a.victim || 'Unknown'}
+                        {a.source_url && <a href={a.source_url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: '#2c5282', marginLeft: '4px', fontSize: '8px' }}>↗</a>}
+                      </td>
                       <td style={s.td}><span style={s.badge('#fffff0', '#975a16')}>{a.group}</span></td>
+                      <td style={{ ...s.td, fontSize: '10px', color: '#718096' }}>{a.sector || '-'}</td>
+                      <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#2c5282', fontWeight: '600' }}>{a.country || '-'}</td>
                       <td style={{ ...s.td, fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', whiteSpace: 'nowrap' }}>{fmtDate(a.date)}</td>
                     </tr>
                   ))}
