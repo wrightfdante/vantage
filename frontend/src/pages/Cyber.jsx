@@ -196,25 +196,27 @@ export default function CyberPage() {
         <button style={s.backBtn} onClick={() => navigate('/')}>← DASHBOARD</button>
         <span style={{ width: '1px', height: '14px', background: '#e2e8f0' }} />
         <span style={s.title}>CYBER INTELLIGENCE</span>
+        <span style={{ flex: 1 }} />
         <span style={s.hBadge}>{stats?.total || threats.length} threats</span>
+        <span style={{ color: '#e2e8f0' }}>|</span>
         <span style={s.hBadge}>{actors.length} actors</span>
+        <span style={{ color: '#e2e8f0' }}>|</span>
         <span style={s.hBadge}>{stats?.kev_exploited || 0} KEV</span>
       </div>
 
-      {/* Stats Row */}
-      <div style={{ ...s.statBar, gridTemplateColumns: 'repeat(7, 1fr)' }}>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => setTab(0)}><div style={s.statVal}>{stats?.total || threats.length}</div><div style={s.statLbl}>Total Threats</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => { setCveFilter('critical'); setTab(1) }}><div style={{ ...s.statVal, color: '#c53030' }}>{stats?.critical_cves || 0}</div><div style={s.statLbl}>Critical CVEs</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => { setCveFilter('kev'); setTab(1) }}><div style={{ ...s.statVal, color: '#dd6b20' }}>{stats?.kev_exploited || 0}</div><div style={s.statLbl}>KEV Exploited</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => setTab(3)}><div style={{ ...s.statVal, color: '#975a16' }}>{ransomware?.total || 0}</div><div style={s.statLbl}>Ransomware (90d)</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => { setMotFilter('nation-state'); setTab(2) }}><div style={{ ...s.statVal, color: '#6b46c1' }}>{nationStateActors.length}</div><div style={s.statLbl}>Nation-State APTs</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => { setFeedSource('abuse_feodo'); setTab(4) }}><div style={{ ...s.statVal, color: '#2c5282' }}>{stats?.c2_servers || 0}</div><div style={s.statLbl}>C2 Servers</div></div>
-        <div style={{ ...s.stat, cursor: 'pointer' }} onClick={() => setTab(0)}><div style={{ ...s.statVal, color: '#38a169' }}>{stats?.total_30d || 0}</div><div style={s.statLbl}>New (30d)</div></div>
+      <div style={s.statStrip}>
+        <div style={s.statCell} onClick={() => setTab(0)}><div style={{ ...s.statCellVal, color: '#1a202c' }}>{stats?.total || threats.length}</div><div style={s.statLbl}>Total Threats</div></div>
+        <div style={s.statCell} onClick={() => { setCveFilter('critical'); setTab(1) }}><div style={{ ...s.statCellVal, color: '#c53030' }}>{stats?.critical_cves || 0}</div><div style={s.statLbl}>Critical CVEs</div></div>
+        <div style={s.statCell} onClick={() => { setCveFilter('kev'); setTab(1) }}><div style={{ ...s.statCellVal, color: '#dd6b20' }}>{stats?.kev_exploited || 0}</div><div style={s.statLbl}>KEV Exploited</div></div>
+        <div style={s.statCell} onClick={() => setTab(3)}><div style={{ ...s.statCellVal, color: '#975a16' }}>{ransomware?.total || 0}</div><div style={s.statLbl}>Ransomware (90d)</div></div>
+        <div style={s.statCell} onClick={() => { setMotFilter('nation-state'); setTab(2) }}><div style={{ ...s.statCellVal, color: '#6b46c1' }}>{nationStateActors.length}</div><div style={s.statLbl}>Nation-State APTs</div></div>
+        <div style={s.statCell} onClick={() => { setFeedSource('abuse_feodo'); setTab(4) }}><div style={{ ...s.statCellVal, color: '#2c5282' }}>{stats?.c2_servers || 0}</div><div style={s.statLbl}>C2 Servers</div></div>
+        <div style={s.statCell} onClick={() => setTab(0)}><div style={{ ...s.statCellVal, color: '#38a169' }}>{stats?.total_30d || 0}</div><div style={s.statLbl}>New (30d)</div></div>
       </div>
 
-      <div style={s.tabBar}>
+      <div style={s.tabs}>
         {TABS.map((t, i) => (
-          <button key={t} style={{ ...s.tabBtn, borderBottom: tab === i ? '2px solid #6b46c1' : '2px solid transparent', color: tab === i ? '#1a202c' : '#a0aec0' }}
+          <button key={t} style={{ ...s.tab, borderBottom: tab === i ? '2px solid #1a202c' : '2px solid transparent', color: tab === i ? '#1a202c' : '#a0aec0' }}
             onClick={() => setTab(i)}>{t}</button>
         ))}
       </div>
@@ -231,53 +233,53 @@ export default function CyberPage() {
         const totalFeeds = (feeds.feed_health || []).length
 
         return (
-        <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
+        <div>
           {/* Two-column intelligence briefing */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '16px' }}>
             {/* LEFT: Threat Landscape */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={s.panel}>
-                <div style={s.panelHeader}>Threat Landscape Summary</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
-                  <div style={s.statCell} onClick={() => { setCveFilter('all'); setTab(1) }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={s.card}>
+                <div style={s.cardHead}><span style={s.sectionTitle}>Threat Landscape Summary</span></div>
+                <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '12px' }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => { setCveFilter('all'); setTab(1) }}>
                     <div style={{ ...s.statCellVal, color: '#1a202c' }}>{totalCves}</div>
-                    <div style={s.statCellLbl}>Total CVEs</div>
+                    <div style={s.statLbl}>Total CVEs</div>
                   </div>
-                  <div style={s.statCell} onClick={() => { setCveFilter('critical'); setTab(1) }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => { setCveFilter('critical'); setTab(1) }}>
                     <div style={{ ...s.statCellVal, color: '#c53030' }}>{critCves}</div>
-                    <div style={s.statCellLbl}>Critical</div>
+                    <div style={s.statLbl}>Critical</div>
                   </div>
-                  <div style={s.statCell} onClick={() => { setCveFilter('kev'); setTab(1) }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => { setCveFilter('kev'); setTab(1) }}>
                     <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{stats?.kev_exploited || 0}</div>
-                    <div style={s.statCellLbl}>KEV Exploited</div>
+                    <div style={s.statLbl}>KEV Exploited</div>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
-                  <div style={s.statCell} onClick={() => setTab(3)}>
+                <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '12px' }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => setTab(3)}>
                     <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{ransomware?.total || 0}</div>
-                    <div style={s.statCellLbl}>Ransomware (90d)</div>
+                    <div style={s.statLbl}>Ransomware (90d)</div>
                   </div>
-                  <div style={s.statCell} onClick={() => setTab(3)}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => setTab(3)}>
                     <div style={{ ...s.statCellVal, color: '#975a16' }}>{ransomware?.top_groups?.length || 0}</div>
-                    <div style={s.statCellLbl}>Active Groups</div>
+                    <div style={s.statLbl}>Active Groups</div>
                   </div>
-                  <div style={s.statCell} onClick={() => { setMotFilter('nation-state'); setTab(2) }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => { setMotFilter('nation-state'); setTab(2) }}>
                     <div style={{ ...s.statCellVal, color: '#6b46c1' }}>{nationStateActors.length}</div>
-                    <div style={s.statCellLbl}>Nation-State APTs</div>
+                    <div style={s.statLbl}>Nation-State APTs</div>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0' }}>
-                  <div style={s.statCell}>
+                <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }}>
                     <div style={{ ...s.statCellVal, color: '#2c5282' }}>{stats?.c2_servers || c2Threats.length}</div>
-                    <div style={s.statCellLbl}>C2 Servers</div>
+                    <div style={s.statLbl}>C2 Servers</div>
                   </div>
-                  <div style={s.statCell} onClick={() => setTab(4)}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }} onClick={() => setTab(4)}>
                     <div style={{ ...s.statCellVal, color: '#38a169' }}>{activeFeeds}/{totalFeeds}</div>
-                    <div style={s.statCellLbl}>Feeds Active</div>
+                    <div style={s.statLbl}>Feeds Active</div>
                   </div>
-                  <div style={s.statCell}>
+                  <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' }}>
                     <div style={{ ...s.statCellVal, color: '#4a5568' }}>{avgCvss}</div>
-                    <div style={s.statCellLbl}>Avg CVSS</div>
+                    <div style={s.statLbl}>Avg CVSS</div>
                   </div>
                 </div>
               </div>
@@ -338,7 +340,7 @@ export default function CyberPage() {
             </div>
 
             {/* RIGHT: Priority Items */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* KEV Actively Exploited */}
               <div style={s.panel}>
                 <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between' }}>
@@ -433,28 +435,28 @@ export default function CyberPage() {
 
       {/* ============ CVE TRACKER ============ */}
       {tab === 1 && (
-        <div style={{ flex: 1, overflow: 'auto' }}>
+        <div>
           {/* Summary stats bar */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
-            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('all')}>
+          <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '16px' }}>
+            <div style={s.statCell} onClick={() => setCveFilter('all')}>
               <div style={{ ...s.statCellVal, color: '#1a202c' }}>{totalCves}</div>
-              <div style={s.statCellLbl}>Total CVEs</div>
+              <div style={s.statLbl}>Total CVEs</div>
             </div>
-            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('critical')}>
+            <div style={s.statCell} onClick={() => setCveFilter('critical')}>
               <div style={{ ...s.statCellVal, color: '#c53030' }}>{critCves}</div>
-              <div style={s.statCellLbl}>Critical</div>
+              <div style={s.statLbl}>Critical</div>
             </div>
-            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('high')}>
+            <div style={s.statCell} onClick={() => setCveFilter('high')}>
               <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{highCves}</div>
-              <div style={s.statCellLbl}>High</div>
+              <div style={s.statLbl}>High</div>
             </div>
-            <div style={{ ...s.statCell, cursor: 'pointer' }} onClick={() => setCveFilter('kev')}>
+            <div style={s.statCell} onClick={() => setCveFilter('kev')}>
               <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{kevIds.size}</div>
-              <div style={s.statCellLbl}>KEV Exploited</div>
+              <div style={s.statLbl}>KEV Exploited</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#4a5568' }}>{avgCvss}</div>
-              <div style={s.statCellLbl}>Avg CVSS</div>
+              <div style={s.statLbl}>Avg CVSS</div>
             </div>
           </div>
 
@@ -468,6 +470,7 @@ export default function CyberPage() {
             </select>
             <span style={{ marginLeft: 'auto', fontSize: '10px', color: '#718096' }}>{cveThreats.length} vulnerabilities</span>
           </div>
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
           <table style={s.table}>
             <thead>
               <tr>
@@ -587,13 +590,14 @@ export default function CyberPage() {
               })}
             </tbody>
           </table>
+          </div>
           {cveThreats.length === 0 && <div style={{ padding: '40px', textAlign: 'center', color: '#a0aec0' }}>No CVE data</div>}
         </div>
       )}
 
       {/* ============ APT GROUPS ============ */}
       {tab === 2 && (
-        <div style={{ flex: 1, overflow: 'auto' }}>
+        <div>
           <div style={s.filterRow}>
             <input style={{ ...s.filterInput, width: '220px' }} placeholder="Search APT groups..." value={actorSearch} onChange={e => setActorSearch(e.target.value)} />
             <select style={s.filterInput} value={motFilter} onChange={e => setMotFilter(e.target.value)}>
@@ -610,7 +614,7 @@ export default function CyberPage() {
             </select>
             <span style={{ marginLeft: 'auto', fontSize: '10px', color: '#718096' }}>{filteredActors.length} groups</span>
           </div>
-          <div style={{ padding: '0' }}>
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
             {filteredActors.map((actor, i) => {
               const mc = motColors[actor.motivation] || defaultMot
               const isExp = expandedActor === actor.id
@@ -751,76 +755,42 @@ export default function CyberPage() {
 
       {/* ============ RANSOMWARE ============ */}
       {tab === 3 && (
-        <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
+        <div>
           {/* Summary strip */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0', border: '1px solid #e2e8f0', borderRadius: '4px', marginBottom: '16px', overflow: 'hidden' }}>
-            <div style={{ ...s.statCell, borderLeft: '3px solid #dd6b20' }}>
+          <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '16px' }}>
+            <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#dd6b20' }}>{ransomware?.total || 0}</div>
-              <div style={s.statCellLbl}>Total Attacks (90d)</div>
+              <div style={s.statLbl}>Total Attacks (90d)</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#c53030' }}>{ransomware?.top_groups?.length || 0}</div>
-              <div style={s.statCellLbl}>Active Groups</div>
+              <div style={s.statLbl}>Active Groups</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#975a16', fontSize: '16px' }}>{ransomware?.top_groups?.[0]?.group || '-'}</div>
-              <div style={s.statCellLbl}>Top Operator ({ransomware?.top_groups?.[0]?.count || 0})</div>
+              <div style={s.statLbl}>Top Operator ({ransomware?.top_groups?.[0]?.count || 0})</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#4a5568' }}>{ransomware?.daily?.length ? (ransomware.total / Math.max(1, ransomware.daily.length)).toFixed(1) : '-'}</div>
-              <div style={s.statCellLbl}>Avg / Day</div>
+              <div style={s.statLbl}>Avg / Day</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#6b46c1', fontSize: '14px' }}>{ransomware?.sectors?.[0]?.sector || '-'}</div>
-              <div style={s.statCellLbl}>Top Sector</div>
+              <div style={s.statLbl}>Top Sector</div>
             </div>
             <div style={s.statCell}>
               <div style={{ ...s.statCellVal, color: '#2c5282' }}>{ransomware?.countries?.[0]?.country || '-'}</div>
-              <div style={s.statCellLbl}>Top Country</div>
+              <div style={s.statLbl}>Top Country</div>
             </div>
           </div>
 
-          {/* Activity by threat actor */}
-          {(ransomware?.daily?.length || 0) > 0 && (() => {
-            const groups = ransomware.daily_groups || []
-            const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
-            const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
-            const filled = fillDates(ransomware.daily, 90)
-            return (
-            <div style={{ ...s.panel, marginBottom: '16px' }}>
-              <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Attack Activity by Group (90d)</span>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {allKeys.map((g, i) => (
-                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096', fontWeight: '400' }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: grpColors[i] || '#a0aec0' }} />
-                      {g}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div style={{ height: '180px', padding: '8px 12px 4px' }}>
-                <ResponsiveContainer>
-                  <BarChart data={filled} barCategoryGap="1%" barGap={0}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 12)} />
-                    <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
-                    {allKeys.map((g, i) => (
-                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            )
-          })()}
-
-          {/* Multi-line trend by group */}
+          {/* Charts side by side */}
           {(ransomware?.daily?.length || 0) > 0 && (() => {
             const groups = ransomware.daily_groups || []
             const topLines = groups.slice(0, 6)
             const lineColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1']
+            const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
+            const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
             const filled = fillDates(ransomware.daily, 90)
             const smoothed = filled.map((d, i, arr) => {
               const entry = { date: d.date }
@@ -832,30 +802,58 @@ export default function CyberPage() {
               return entry
             })
             return (
-            <div style={{ ...s.panel, marginBottom: '16px' }}>
-              <div style={{ ...s.panelHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Group Activity Trend (90d, 5-day avg)</span>
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {topLines.map((g, i) => (
-                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096', fontWeight: '400' }}>
-                      <span style={{ width: '12px', height: '2px', background: lineColors[i], display: 'inline-block' }} />
-                      {g}
-                    </span>
-                  ))}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+              <div style={{ ...s.card, marginBottom: 0 }}>
+                <div style={s.cardHead}>
+                  <span style={s.sectionTitle}>Group Activity Trend (5-day avg)</span>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {topLines.map((g, i) => (
+                      <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096' }}>
+                        <span style={{ width: '12px', height: '2px', background: lineColors[i], display: 'inline-block' }} />
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ height: '200px' }}>
+                  <ResponsiveContainer>
+                    <LineChart data={smoothed}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(smoothed.length / 10)} />
+                      <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
+                      <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
+                      {topLines.map((g, i) => (
+                        <Line key={g} type="monotone" dataKey={g} stroke={lineColors[i]} strokeWidth={2} dot={false} name={g} />
+                      ))}
+                    </LineChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
-              <div style={{ height: '160px', padding: '8px 12px 4px' }}>
-                <ResponsiveContainer>
-                  <LineChart data={smoothed}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(smoothed.length / 12)} />
-                    <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
-                    {topLines.map((g, i) => (
-                      <Line key={g} type="monotone" dataKey={g} stroke={lineColors[i]} strokeWidth={1.5} dot={false} name={g} />
+              <div style={{ ...s.card, marginBottom: 0 }}>
+                <div style={s.cardHead}>
+                  <span style={s.sectionTitle}>Daily Attacks by Group</span>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {allKeys.map((g, i) => (
+                      <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096' }}>
+                        <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: grpColors[i] || '#a0aec0' }} />
+                        {g}
+                      </span>
                     ))}
-                  </LineChart>
-                </ResponsiveContainer>
+                  </div>
+                </div>
+                <div style={{ height: '200px' }}>
+                  <ResponsiveContainer>
+                    <BarChart data={filled} barCategoryGap="1%" barGap={0}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 12)} />
+                      <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
+                      <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} labelFormatter={d => d} />
+                      {allKeys.map((g, i) => (
+                        <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g} />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
             )
@@ -952,79 +950,60 @@ export default function CyberPage() {
 
       {/* ============ THREAT FEEDS ============ */}
       {tab === 4 && (
-        <div style={{ flex: 1, overflow: 'auto' }}>
+        <div>
           {/* Analytics summary */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0', borderBottom: '1px solid #e2e8f0' }}>
-            {/* Stats */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0' }}>
-              <div style={s.statCell}>
-                <div style={{ ...s.statCellVal, color: '#1a202c' }}>{(feeds.entries || []).length}</div>
-                <div style={s.statCellLbl}>Total Indicators</div>
-              </div>
-              <div style={s.statCell}>
-                <div style={{ ...s.statCellVal, color: '#38a169' }}>{(feeds.feed_health || []).filter(f => f.count_7d > 0).length}/{(feeds.feed_health || []).length}</div>
-                <div style={s.statCellLbl}>Feeds Active</div>
-              </div>
-            </div>
-
-            {/* Indicators by type chart */}
-            {(() => {
-              const byType = {}
-              ;(feeds.entries || []).forEach(e => { const t = e.type || 'unknown'; byType[t] = (byType[t] || 0) + 1 })
-              const typeData = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 8)
-              if (typeData.length === 0) return null
-              return (
-                <div style={{ padding: '8px 12px', borderLeft: '1px solid #e2e8f0' }}>
-                  <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '700', marginBottom: '4px' }}>Indicators by Type</div>
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    {typeData.map(([type, count], i) => (
-                      <div key={type} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: PIE_COLORS[i % PIE_COLORS.length] }} />
-                        <span style={{ fontSize: '10px', color: '#4a5568' }}>{type}</span>
-                        <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", fontWeight: '700', color: '#1a202c' }}>{count}</span>
-                      </div>
-                    ))}
-                  </div>
+          <div style={s.card}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '16px' }}>
+              <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center' }}>
+                  <div style={{ ...s.statCellVal, color: '#1a202c' }}>{(feeds.entries || []).length}</div>
+                  <div style={s.statLbl}>Total Indicators</div>
                 </div>
-              )
-            })()}
+                <div style={{ flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center' }}>
+                  <div style={{ ...s.statCellVal, color: '#38a169' }}>{(feeds.feed_health || []).filter(f => f.count_7d > 0).length}/{(feeds.feed_health || []).length}</div>
+                  <div style={s.statLbl}>Feeds Active</div>
+                </div>
+              </div>
+
+              {/* Indicators by type */}
+              {(() => {
+                const byType = {}
+                ;(feeds.entries || []).forEach(e => { const t = e.type || 'unknown'; byType[t] = (byType[t] || 0) + 1 })
+                const typeData = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 8)
+                if (typeData.length === 0) return null
+                return (
+                  <div>
+                    <div style={s.sectionTitle}>Indicators by Type</div>
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginTop: '8px' }}>
+                      {typeData.map(([type, count], i) => (
+                        <div key={type} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                          <span style={{ fontSize: '10px', color: '#4a5568' }}>{type}</span>
+                          <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", fontWeight: '700', color: '#1a202c' }}>{count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
           </div>
 
           {/* Feed health cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min((feeds.feed_health||[]).length, 5)}, 1fr)`, gap: '0', borderBottom: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '16px' }}>
             {(feeds.feed_health || []).map((f, i) => (
-              <div key={i} style={{ padding: '12px 16px', borderRight: '1px solid #e2e8f0', cursor: 'pointer', background: feedSource === f.source ? '#f8f9fa' : '#ffffff' }}
+              <div key={i} style={{ flex: 1, padding: '12px 16px', cursor: 'pointer', background: feedSource === f.source ? '#f0f4ff' : '#fff' }}
                 onClick={() => setFeedSource(feedSource === f.source ? '' : f.source)}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                  <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e' }} />
-                  <span style={{ fontSize: '12px', fontWeight: '700', color: '#1a202c' }}>{f.source.replace(/_/g, ' ')}</span>
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: f.count_7d > 0 ? '#38a169' : '#e53e3e' }} />
+                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a202c' }}>{f.source.replace(/_/g, ' ')}</span>
                 </div>
-                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '24px', fontWeight: '800', color: '#1a202c' }}>{f.count_7d}</div>
-                <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '600' }}>entries (7d)</div>
-                <div style={{ fontSize: '10px', color: '#a0aec0', marginTop: '4px' }}>Last update: {timeAgo(f.last_update)}</div>
+                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: '700', color: '#1a202c' }}>{f.count_7d}</div>
+                <div style={s.statLbl}>entries (7d)</div>
+                <div style={{ fontSize: '10px', color: '#a0aec0', marginTop: '4px' }}>Last: {timeAgo(f.last_update)}</div>
               </div>
             ))}
           </div>
-
-          {/* Ingestion rate chart */}
-          {cyberTimeline.length > 0 && (() => {
-            const filled = fillDates(cyberTimeline, 30)
-            return (
-              <div style={{ borderBottom: '1px solid #e2e8f0', padding: '8px 12px' }}>
-                <div style={{ fontSize: '9px', color: '#718096', textTransform: 'uppercase', fontWeight: '700', marginBottom: '4px' }}>Ingestion Rate (30d)</div>
-                <div style={{ height: '80px' }}>
-                  <ResponsiveContainer>
-                    <AreaChart data={filled}>
-                      <XAxis dataKey="date" tick={{ fontSize: 7 }} tickFormatter={d => d.slice(5)} interval={Math.floor(filled.length / 8)} />
-                      <YAxis tick={{ fontSize: 7 }} width={25} allowDecimals={false} />
-                      <RTooltip contentStyle={{ fontSize: '10px' }} labelFormatter={d => d} />
-                      <Area type="monotone" dataKey="total" fill="#6b46c1" stroke="#6b46c1" fillOpacity={0.15} name="Total" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            )
-          })()}
 
           <div style={s.filterRow}>
             <span style={{ fontSize: '9px', fontWeight: '700', color: '#4a5568', textTransform: 'uppercase' }}>Source:</span>
@@ -1036,6 +1015,7 @@ export default function CyberPage() {
           </div>
 
           {/* Feed entries */}
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
           <table style={s.table}>
             <thead>
               <tr>
@@ -1068,6 +1048,7 @@ export default function CyberPage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </div>
@@ -1075,34 +1056,33 @@ export default function CyberPage() {
 }
 
 const s = {
-  page: { minHeight: '100vh', background: '#ffffff', color: '#4a5568', fontFamily: "'Inter', -apple-system, sans-serif", fontSize: '13px', display: 'flex', flexDirection: 'column' },
-  topBar: { display: 'flex', alignItems: 'center', gap: '12px', height: '36px', padding: '0 16px', background: '#f8f9fa', borderBottom: '1px solid #e2e8f0', flexShrink: 0 },
-  backBtn: { background: 'none', border: 'none', color: '#4a5568', cursor: 'pointer', fontSize: '11px', padding: '0' },
-  title: { fontWeight: '700', color: '#6b46c1', fontSize: '12px', letterSpacing: '2px' },
-  hBadge: { background: '#faf5ff', color: '#6b46c1', fontSize: '10px', padding: '1px 6px', borderRadius: '2px', fontFamily: "'JetBrains Mono', monospace", fontWeight: '600' },
-  statBar: { display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '1px', background: '#e2e8f0', borderBottom: '1px solid #e2e8f0', flexShrink: 0 },
-  stat: { background: '#ffffff', padding: '8px 12px', textAlign: 'center' },
-  statVal: { fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: '700', color: '#1a202c' },
-  statLbl: { fontSize: '8px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px' },
-  tabBar: { display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', flexShrink: 0, overflowX: 'auto' },
-  tabBtn: { padding: '8px 18px', fontSize: '10px', fontWeight: '700', letterSpacing: '0.5px', cursor: 'pointer', border: 'none', background: 'none', whiteSpace: 'nowrap' },
-  panel: { border: '1px solid #e2e8f0', borderRadius: '4px', background: '#ffffff', overflow: 'hidden' },
-  panelHeader: { fontSize: '10px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700', padding: '8px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa' },
-  panelLink: { background: 'none', border: 'none', color: '#2c5282', cursor: 'pointer', fontSize: '9px', fontWeight: '600' },
-  statCell: { textAlign: 'center', padding: '10px 8px', borderRight: '1px solid #e2e8f0', cursor: 'pointer' },
-  statCellVal: { fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: '800' },
-  statCellLbl: { fontSize: '8px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600', marginTop: '2px' },
-  filterRow: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', flexShrink: 0 },
-  filterInput: { background: '#f1f3f5', border: '1px solid #e2e8f0', borderRadius: '2px', color: '#4a5568', padding: '4px 8px', fontSize: '11px', outline: 'none' },
+  page: { maxWidth: '1440px', margin: '0 auto', padding: '12px 16px', fontFamily: "'Inter', -apple-system, sans-serif", background: '#ffffff', minHeight: '100vh' },
+  topBar: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' },
+  backBtn: { background: 'none', border: 'none', color: '#2b6cb0', cursor: 'pointer', fontSize: '11px', fontWeight: '600', padding: 0 },
+  title: { fontSize: '14px', fontWeight: '800', letterSpacing: '1px', color: '#1a202c' },
+  hBadge: { fontSize: '10px', color: '#718096', fontFamily: "'JetBrains Mono', monospace", fontWeight: '600' },
+  statStrip: { display: 'flex', gap: '1px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '16px' },
+  statCell: { flex: 1, background: '#fff', padding: '10px 12px', textAlign: 'center', cursor: 'pointer' },
+  statCellVal: { fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: '700' },
+  statLbl: { fontSize: '8px', fontWeight: '600', color: '#a0aec0', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '1px' },
+  tabs: { display: 'flex', gap: 0, borderBottom: '1px solid #e2e8f0', marginBottom: '16px', overflowX: 'auto' },
+  tab: { padding: '8px 14px', fontSize: '10px', fontWeight: '700', cursor: 'pointer', letterSpacing: '0.5px', whiteSpace: 'nowrap', border: 'none', background: 'none' },
+  sectionTitle: { fontSize: '11px', fontWeight: '700', color: '#1a202c', textTransform: 'uppercase', letterSpacing: '0.5px' },
+  muted: { fontSize: '9px', color: '#a0aec0' },
+  card: { border: '1px solid #e2e8f0', borderRadius: '4px', padding: '14px 16px', background: '#fafbfc', marginBottom: '16px' },
+  cardHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' },
+  panel: { border: '1px solid #e2e8f0', borderRadius: '4px', background: '#fafbfc', overflow: 'hidden', marginBottom: '16px' },
+  panelHeader: { fontSize: '11px', color: '#1a202c', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '700', padding: '10px 16px', borderBottom: '1px solid #e2e8f0' },
+  panelLink: { background: 'none', border: 'none', color: '#2b6cb0', cursor: 'pointer', fontSize: '9px', fontWeight: '600' },
+  filterRow: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', marginBottom: '16px', background: '#fafbfc', border: '1px solid #e2e8f0', borderRadius: '4px' },
+  filterInput: { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '2px', color: '#4a5568', padding: '4px 8px', fontSize: '11px', outline: 'none' },
   badge: (bg, fg) => ({ fontSize: '8px', padding: '1px 5px', borderRadius: '2px', fontWeight: '600', textTransform: 'uppercase', background: bg, color: fg, display: 'inline-block' }),
-  sideCard: { border: '1px solid #e2e8f0', borderRadius: '4px', padding: '12px', background: '#fafbfc', marginBottom: '12px' },
-  cardTitle: { fontSize: '9px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700', marginBottom: '8px' },
-  detailLabel: { fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600', marginBottom: '6px' },
+  detailLabel: { fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '600', marginBottom: '6px' },
   detailRow: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' },
   detailKey: { fontSize: '10px', color: '#718096', minWidth: '80px', flexShrink: 0 },
   detailValue: { fontSize: '11px', color: '#1a202c', fontFamily: "'JetBrains Mono', monospace" },
   emptyState: { padding: '16px 12px', fontSize: '11px', color: '#a0aec0', textAlign: 'center' },
   table: { width: '100%', borderCollapse: 'collapse' },
-  th: { textAlign: 'left', padding: '8px 12px', fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa', position: 'sticky', top: 0, zIndex: 1 },
-  td: { padding: '6px 12px', fontSize: '11px', borderBottom: '1px solid #f1f3f5', verticalAlign: 'top', color: '#4a5568' },
+  th: { textAlign: 'left', padding: '6px 10px', fontSize: '9px', color: '#718096', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: '700', borderBottom: '1px solid #e2e8f0' },
+  td: { padding: '6px 10px', fontSize: '11px', borderBottom: '1px solid #f1f3f5', verticalAlign: 'top', color: '#4a5568' },
 }
