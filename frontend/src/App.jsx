@@ -84,7 +84,7 @@ const s = {
     fontSize: '9px', color: '#4a5568', letterSpacing: '1px', textTransform: 'uppercase',
   },
 
-  bottomGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', borderBottom: '1px solid #e2e8f0' },
+  bottomGrid: { display: 'grid', gridTemplateColumns: '2fr 1.5fr 1fr', borderBottom: '1px solid #e2e8f0' },
 
   panel: { borderRight: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column' },
   panelHead: {
@@ -92,7 +92,7 @@ const s = {
     padding: '8px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8f9fa',
   },
   panelTitle: { fontSize: '10px', color: '#4a5568', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '600' },
-  panelBody: { flex: 1, overflow: 'auto', maxHeight: '300px' },
+  panelBody: { flex: 1, overflow: 'auto', maxHeight: '380px' },
 
   riskRow: {
     display: 'flex', alignItems: 'center', padding: '6px 12px',
@@ -134,6 +134,7 @@ export default function App() {
   const [politicalOverview, setPoliticalOverview] = useState(null)
   const [compoundRisks, setCompoundRisks] = useState([])
   const [escalation, setEscalation] = useState([])
+  const [marketData, setMarketData] = useState(null)
   const [timeRange, setTimeRange] = useState(7)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -186,9 +187,10 @@ export default function App() {
       safeJson(fetch('/api/political/overview')),
       safeJson(fetch('/api/compound-risks')),
       safeJson(fetch('/api/analysis/escalation-forecast')),
+      safeJson(fetch('/api/analysis/commodity-prices?days=1')),
     ])
 
-    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, corr, pol, cr, esc] = results
+    const [d, a, t, h, c, n, cf, tl, sp, cat, sit, corr, pol, cr, esc, mkt] = results
     if (d) setDashboard(d)
     setAlerts(ensureArray(a))
     setThreats(ensureArray(t))
@@ -205,6 +207,7 @@ export default function App() {
     if (pol) setPoliticalOverview(pol)
     if (cr) setCompoundRisks(cr)
     if (esc) setEscalation(esc)
+    if (mkt && typeof mkt === 'object') setMarketData(mkt)
   }
 
   const handleSearch = q => {
@@ -308,10 +311,11 @@ export default function App() {
               { key: 'cyber_threats_7d', label: 'Cyber Threats', spark: 'cyber_threats', color: '#6b46c1', to: '/cyber' },
               { key: 'active_conflicts', label: 'Conflicts', spark: 'conflicts', color: '#dd6b20', warn: true, to: '/conflicts' },
               { key: 'events_7d', label: 'Events', spark: 'events', color: '#4a5568', to: '/explore' },
+              { key: '_fatalities', label: 'Fatalities', color: '#9b2c2c', to: '/conflicts' },
+              { key: 'active_sanctions', label: 'Sanctions', color: '#975a16', to: '/analysis' },
               { key: 'tracked_actors', label: 'Leaders', color: '#2b6cb0', to: '/actors' },
-              { key: 'active_correlations', label: 'Correlations', color: '#38a169', to: '/analysis' },
             ].map((item, idx, arr) => {
-              const val = stats[item.key] || 0
+              const val = item.key === '_fatalities' ? escalation.reduce((sum, e) => sum + (e.fatalities || 0), 0) : (stats[item.key] || 0)
               const sparkData = item.spark && sparklines?.[item.spark]
               return (
                 <div key={item.key} style={{ ...s.stat, borderRight: idx === arr.length - 1 ? 'none' : '1px solid #e2e8f0', cursor: item.to ? 'pointer' : 'default', transition: 'background 0.15s' }}
@@ -344,6 +348,59 @@ export default function App() {
               <div style={s.statLabel}>Countries</div>
             </div>
           </div>
+
+          {/* Market ticker */}
+          {marketData && Object.keys(marketData).length > 0 && (
+            <div style={{ padding: '0', borderBottom: '1px solid #e2e8f0', background: '#1a202c', display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
+              <span style={{ fontSize: '8px', fontWeight: '800', color: '#a0aec0', textTransform: 'uppercase', letterSpacing: '1.5px', padding: '0 12px', flexShrink: 0 }}>Markets</span>
+              <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+                {Object.entries(marketData).map(([name, entries]) => {
+                  if (!entries || entries.length === 0) return null
+                  const latest = entries[0]
+                  const prev = entries.length > 1 ? entries[1] : null
+                  const change = prev && prev.price ? ((latest.price - prev.price) / prev.price * 100) : (latest.change_pct || 0)
+                  const isUp = change >= 0
+                  const isCurrency = name.includes('/')
+                  const displayPrice = isCurrency ? latest.price?.toFixed(4) : latest.price >= 100 ? latest.price?.toFixed(1) : latest.price?.toFixed(2)
+                  return (
+                    <div key={name} style={{ padding: '5px 10px', borderRight: '1px solid #2d3748', display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                      <span style={{ fontSize: '8px', fontWeight: '700', color: '#a0aec0', whiteSpace: 'nowrap' }}>{name.replace('Brent Crude Oil', 'Brent').replace('Natural Gas', 'NatGas')}</span>
+                      <span style={{ fontSize: '10px', fontWeight: '800', fontFamily: "'JetBrains Mono', monospace", color: '#fff' }}>{displayPrice}</span>
+                      <span style={{ fontSize: '8px', fontWeight: '700', fontFamily: 'monospace', color: isUp ? '#68d391' : '#fc8181' }}>
+                        {isUp ? '\u25B2' : '\u25BC'}{Math.abs(change).toFixed(1)}%
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Critical alerts banner */}
+          {escalation.length > 0 && (() => {
+            const escCount = escalation.filter(e => e.trend === 'escalating').length
+            const warCount = escalation.filter(e => e.has_active_conflict).length
+            const topEsc = escalation.filter(e => e.trend === 'escalating').slice(0, 5)
+            if (escCount === 0) return null
+            return (
+              <div style={{ padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(90deg, #fff5f5 0%, #fffff0 100%)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '8px', fontWeight: '800', color: '#c53030', textTransform: 'uppercase', letterSpacing: '1px', flexShrink: 0 }}>Alerts</span>
+                <span style={{ fontSize: '10px', color: '#c53030', fontWeight: '600' }}>
+                  {escCount} escalating{warCount > 0 ? `, ${warCount} active conflict${warCount > 1 ? 's' : ''}` : ''}
+                </span>
+                <div style={{ display: 'flex', gap: '4px', flex: 1, overflow: 'hidden' }}>
+                  {topEsc.map(e => (
+                    <span key={e.country_code} style={{ fontSize: '8px', fontWeight: '700', padding: '2px 6px', borderRadius: '2px', background: '#fff', border: '1px solid #fed7d7', color: '#c53030', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'monospace' }}
+                      onClick={() => navigate(`/country/${e.country_code}`)}>
+                      {e.country_code} {Math.round((e.risk_score || 0) * 100)}
+                    </span>
+                  ))}
+                </div>
+                <button style={{ fontSize: '8px', fontWeight: '700', color: '#2c5282', background: 'none', border: 'none', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.5px', flexShrink: 0 }}
+                  onClick={() => navigate('/analysis?tab=forecasting')}>View Forecasts</button>
+              </div>
+            )
+          })()}
 
           {/* Category breakdown bar */}
           {categories && categories.categories && categories.categories.length > 0 && (
@@ -536,31 +593,6 @@ export default function App() {
 
           {/* Bottom panels */}
           <div style={s.bottomGrid}>
-            {/* Risk table */}
-            <div style={s.panel}>
-              <div style={s.panelHead}>
-                <span style={s.panelTitle}>Risk Assessment</span>
-                <span style={{ fontSize: '9px', color: '#4a5568' }}>{topRisk.length} countries</span>
-              </div>
-              <div style={s.panelBody}>
-                {topRisk.map(c => (
-                  <div key={c.code} style={s.riskRow}
-                    onMouseOver={e => e.currentTarget.style.background = '#f1f3f5'}
-                    onMouseOut={e => e.currentTarget.style.background = 'transparent'}
-                    onClick={() => navigate(`/country/${c.code}`)}>
-                    <span style={s.riskCode}>{c.code}</span>
-                    <span style={s.riskName}>{countryName(c.code)}</span>
-                    <div style={s.riskBar}>
-                      <div style={{ height: '100%', width: `${c.overall_risk}%`, background: riskColor(c.overall_risk), borderRadius: '1px' }} />
-                    </div>
-                    <span style={{ ...s.riskScore, color: riskColor(c.overall_risk) }}>
-                      {(c.overall_risk || 0).toFixed(0)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             {/* Intelligence Feed (News) — rich story cards */}
             <div style={s.panel}>
               <div style={s.panelHead}>
@@ -667,14 +699,39 @@ export default function App() {
               </div>
             </div>
 
-            {/* Cyber */}
+            {/* Top Risk Countries */}
             <div style={{ ...s.panel, borderRight: 'none' }}>
               <div style={s.panelHead}>
-                <span style={s.panelTitle}>Cyber Threat Feed</span>
-                <span style={{ fontSize: '9px', color: '#4a5568' }}>{threats.length}</span>
+                <span style={s.panelTitle}>Risk Assessment</span>
+                <span style={{ fontSize: '9px', color: '#4a5568' }}>{topRisk.length} countries</span>
               </div>
               <div style={s.panelBody}>
-                <ThreatFeed threats={threats} />
+                {topRisk.map(c => (
+                  <div key={c.code} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer', transition: 'background 0.1s' }}
+                    onMouseOver={e => e.currentTarget.style.background = '#f1f3f5'}
+                    onMouseOut={e => e.currentTarget.style.background = 'transparent'}
+                    onClick={() => navigate(`/country/${c.code}`)}>
+                    <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: '#1a202c', width: '28px' }}>{c.code}</span>
+                    <span style={{ fontSize: '10px', color: '#718096', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{countryName(c.code)}</span>
+                    <div style={{ width: '50px', height: '4px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${c.overall_risk || 0}%`, background: riskColor(c.overall_risk || 0), borderRadius: '2px' }} />
+                    </div>
+                    <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: riskColor(c.overall_risk || 0), width: '24px', textAlign: 'right' }}>
+                      {(c.overall_risk || 0).toFixed(0)}
+                    </span>
+                    <div style={{ display: 'flex', gap: '3px' }}>
+                      {[
+                        { val: c.conflict_risk, color: '#c53030' },
+                        { val: c.cyber_risk, color: '#6b46c1' },
+                        { val: c.economic_risk, color: '#975a16' },
+                      ].map((d, i) => (
+                        <div key={i} style={{ width: '3px', height: '12px', background: '#f1f3f5', borderRadius: '1px', overflow: 'hidden', display: 'flex', flexDirection: 'column-reverse' }}>
+                          <div style={{ width: '100%', height: `${d.val || 0}%`, background: d.color, borderRadius: '1px' }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -682,54 +739,40 @@ export default function App() {
 
         {/* Right sidebar */}
         <div style={s.sidebar}>
-          {/* Intelligence Briefing */}
-          <div style={s.sidePanel}>
-            <div style={s.sidePanelHead}>
-              <span style={s.panelTitle}>Intelligence Briefing</span>
-              <span style={{ fontSize: '9px', color: '#4a5568' }}>{dedupedNews.length} stories</span>
-            </div>
-            {dedupedNews.length > 0 && (
-              <div style={{ padding: '4px 12px', borderBottom: '1px solid #f1f3f5' }}>
-                <div style={{ display: 'flex', height: '3px', borderRadius: '2px', overflow: 'hidden' }}>
-                  <div style={{ flex: dedupedNews.filter(n => (n.severity || 0) >= 0.7).length || 1, background: '#e53e3e' }} />
-                  <div style={{ flex: dedupedNews.filter(n => (n.severity || 0) >= 0.4 && (n.severity || 0) < 0.7).length || 1, background: '#dd6b20' }} />
-                  <div style={{ flex: dedupedNews.filter(n => (n.severity || 0) < 0.4).length || 1, background: '#38a169' }} />
-                </div>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '3px', fontSize: '8px', color: '#4a5568' }}>
-                  <span>Critical {dedupedNews.filter(n => (n.severity || 0) >= 0.7).length}</span>
-                  <span>Elevated {dedupedNews.filter(n => (n.severity || 0) >= 0.4 && (n.severity || 0) < 0.7).length}</span>
-                  <span>Low {dedupedNews.filter(n => (n.severity || 0) < 0.4).length}</span>
-                </div>
+          {/* Escalation Forecast — promoted to top */}
+          {escalation.length > 0 && (
+            <div style={s.sidePanel}>
+              <div style={{ ...s.sidePanelHead, background: '#1a202c' }}>
+                <span style={{ ...s.panelTitle, color: '#fff' }}>Escalation Forecast</span>
+                <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#63b3ed', cursor: 'pointer', fontWeight: '600' }}
+                  onClick={() => navigate('/analysis?tab=forecasting')}>FULL VIEW</button>
               </div>
-            )}
-            <div style={{ overflow: 'auto', maxHeight: '220px' }}>
-              {dedupedNews.slice(0, 8).map((n, i) => {
-                const ec = evtColorMap[n.event_type] || { bg: '#ebf8ff', fg: '#2b6cb0' }
-                return (
-                  <div key={`brief-${n.id || i}-${i}`} style={{
-                    padding: '5px 10px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer',
-                    borderLeft: (n.severity || 0) >= 0.7 ? '2px solid #e53e3e' : (n.severity || 0) >= 0.4 ? '2px solid #dd6b20' : '2px solid transparent',
-                    transition: 'background 0.1s',
-                  }}
-                    onMouseOver={e => e.currentTarget.style.background = '#f1f3f5'}
-                    onMouseOut={e => e.currentTarget.style.background = 'transparent'}
-                    onClick={() => n.url && window.open(n.url, '_blank')}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '2px' }}>
-                      <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: sentColor(n.sentiment), flexShrink: 0 }} />
-                      {n.event_type && <span style={{ fontSize: '7px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600', textTransform: 'uppercase', background: ec.bg, color: ec.fg }}>{(n.event_type || '').replace(/_/g, ' ')}</span>}
-                      {n.country_codes && n.country_codes.length > 0 && n.country_codes.slice(0, 2).map(cc => (
-                        <span key={cc} style={{ fontSize: '8px', fontFamily: 'monospace', color: '#2c5282', cursor: 'pointer' }}
-                          onClick={e => { e.stopPropagation(); navigate(`/country/${cc}`) }}>{cc}</span>
-                      ))}
-                      <span style={{ marginLeft: 'auto', fontSize: '8px', color: '#a0aec0', fontFamily: 'monospace' }}>{timeAgo(n.date)}</span>
+              <div style={{ overflow: 'auto', maxHeight: '260px' }}>
+                {escalation.slice(0, 12).map(e => {
+                  const riskPct = Math.round((e.risk_score || 0) * 100)
+                  const color = riskPct >= 60 ? '#c53030' : riskPct >= 40 ? '#dd6b20' : riskPct >= 25 ? '#d69e2e' : '#38a169'
+                  return (
+                    <div key={e.country_code} style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderBottom: '1px solid #f7fafc', cursor: 'pointer', transition: 'background 0.1s' }}
+                      onMouseOver={e2 => e2.currentTarget.style.background = '#f1f3f5'}
+                      onMouseOut={e2 => e2.currentTarget.style.background = 'transparent'}
+                      onClick={() => navigate(`/country/${e.country_code}`)}>
+                      <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{e.country_code}</span>
+                      <span style={{ fontSize: '9px', color: '#718096', width: '64px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.country_name}</span>
+                      <div style={{ flex: 1, height: '4px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${riskPct}%`, background: color, borderRadius: '2px' }} />
+                      </div>
+                      <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color, width: '22px', textAlign: 'right' }}>{riskPct}</span>
+                      <span style={{
+                        fontSize: '7px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', textTransform: 'uppercase', width: '44px', textAlign: 'center',
+                        background: e.trend === 'escalating' ? '#fff5f5' : e.trend === 'elevated' ? '#fffff0' : '#f0fff4',
+                        color: e.trend === 'escalating' ? '#c53030' : e.trend === 'elevated' ? '#975a16' : '#276749',
+                      }}>{e.trend}</span>
                     </div>
-                    <div style={{ fontSize: '10px', color: '#1a202c', fontWeight: '500', lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{n.title}</div>
-                    <div style={{ fontSize: '8px', color: '#4a5568', marginTop: '1px' }}>{n.source}</div>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Compound Risk Monitor */}
           <div style={s.sidePanel}>
@@ -894,60 +937,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Escalation Forecast */}
-          {escalation.length > 0 && (
-            <div style={s.sidePanel}>
-              <div style={s.sidePanelHead}>
-                <span style={s.panelTitle}>Escalation Forecast</span>
-                <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#2c5282', cursor: 'pointer' }}
-                  onClick={() => navigate('/analysis')}>FULL VIEW</button>
-              </div>
-              <div style={{ overflow: 'auto', maxHeight: '220px' }}>
-                {escalation.slice(0, 10).map(e => {
-                  const riskPct = Math.round((e.risk_score || 0) * 100)
-                  const color = riskPct >= 60 ? '#c53030' : riskPct >= 40 ? '#dd6b20' : riskPct >= 25 ? '#d69e2e' : '#38a169'
-                  return (
-                    <div key={e.country_code} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderBottom: '1px solid #f7fafc', cursor: 'pointer' }}
-                      onClick={() => navigate(`/country/${e.country_code}`)}>
-                      <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{e.country_code}</span>
-                      <div style={{ flex: 1, height: '4px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${riskPct}%`, background: color, borderRadius: '2px' }} />
-                      </div>
-                      <span style={{ fontFamily: 'monospace', fontSize: '9px', fontWeight: '700', color, width: '22px', textAlign: 'right' }}>{riskPct}</span>
-                      <span style={{
-                        fontSize: '7px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', textTransform: 'uppercase',
-                        background: e.trend === 'escalating' ? '#fff5f5' : e.trend === 'elevated' ? '#fffff0' : '#f0fff4',
-                        color: e.trend === 'escalating' ? '#c53030' : e.trend === 'elevated' ? '#975a16' : '#276749',
-                      }}>{e.trend}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Country Watch */}
+          {/* Cyber Threats Summary */}
           <div style={{ ...s.sidePanel, flex: 1 }}>
             <div style={s.sidePanelHead}>
-              <span style={s.panelTitle}>Country Watch</span>
-              <span style={{ fontSize: '9px', color: '#4a5568' }}>{heatmap.length} monitored</span>
+              <span style={s.panelTitle}>Cyber Threat Feed</span>
+              <button style={{ background: 'none', border: 'none', fontSize: '9px', color: '#2c5282', cursor: 'pointer', fontWeight: '600' }}
+                onClick={() => navigate('/cyber')}>VIEW ALL</button>
             </div>
             <div style={{ overflow: 'auto', flex: 1 }}>
-              {[...heatmap].sort((a, b) => (b.overall_risk || 0) - (a.overall_risk || 0)).slice(0, 20).map(h => (
-                <div key={h.code} style={{ ...s.riskRow, padding: '3px 12px' }}
-                  onMouseOver={e => e.currentTarget.style.background = '#f1f3f5'}
-                  onMouseOut={e => e.currentTarget.style.background = 'transparent'}
-                  onClick={() => navigate(`/country/${h.code}`)}>
-                  <span style={{ ...s.riskCode, fontSize: '10px' }}>{h.code}</span>
-                  <span style={{ ...s.riskName, fontSize: '10px' }}>{countryName(h.code)}</span>
-                  <div style={{ width: '40px', height: '3px', background: '#f1f3f5', borderRadius: '1px', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${h.overall_risk || 0}%`, background: riskColor(h.overall_risk || 0) }} />
-                  </div>
-                  <span style={{ ...s.riskScore, fontSize: '9px', color: riskColor(h.overall_risk || 0) }}>
-                    {(h.overall_risk || 0).toFixed(0)}
-                  </span>
-                </div>
-              ))}
+              <ThreatFeed threats={threats} />
             </div>
           </div>
         </div>
