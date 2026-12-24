@@ -231,28 +231,40 @@ export default function CyberPage() {
             </div>
           </div>
 
-          {/* Threat Volume Timeline */}
-          {cyberTimeline.length > 0 && (
+          {/* Threat Activity (30d) */}
+          {cyberTimeline.length > 0 && (() => {
+            const types = [...new Set(cyberTimeline.flatMap(d => Object.keys(d).filter(k => k !== 'date' && k !== 'total')))]
+            const typeColors = { vulnerability: '#c53030', ransomware: '#dd6b20', c2: '#2c5282', malware: '#6b46c1', botnet: '#975a16', other: '#a0aec0' }
+            return (
             <div style={{ ...s.sideCard, marginBottom: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={s.cardTitle}>Threat Ingestion Volume (30d)</div>
-                <span style={{ fontSize: '9px', color: '#718096', fontFamily: "'JetBrains Mono', monospace" }}>{stats?.total_30d || 0} total</span>
+                <div style={s.cardTitle}>Threat Activity (30d)</div>
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                  {types.map(t => (
+                    <span key={t} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '9px', color: '#718096' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: typeColors[t] || '#a0aec0' }} />
+                      {t}
+                    </span>
+                  ))}
+                  <span style={{ fontSize: '9px', color: '#718096', fontFamily: "'JetBrains Mono', monospace", marginLeft: '6px' }}>{stats?.total_30d || 0} total</span>
+                </div>
               </div>
-              <div style={{ height: '160px' }}>
+              <div style={{ height: '150px' }}>
                 <ResponsiveContainer>
-                  <AreaChart data={cyberTimeline}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" />
+                  <BarChart data={cyberTimeline} barCategoryGap="15%">
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
                     <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} />
-                    <YAxis tick={{ fontSize: 8 }} width={30} />
-                    <RTooltip contentStyle={{ fontSize: '10px' }} />
-                    <Area type="monotone" dataKey="vulnerability" stackId="1" fill="#e53e3e" stroke="#c53030" fillOpacity={0.6} name="Vulnerabilities" />
-                    <Area type="monotone" dataKey="ransomware" stackId="1" fill="#dd6b20" stroke="#dd6b20" fillOpacity={0.6} name="Ransomware" />
-                    <Area type="monotone" dataKey="c2" stackId="1" fill="#2c5282" stroke="#2c5282" fillOpacity={0.6} name="C2" />
-                  </AreaChart>
+                    <YAxis tick={{ fontSize: 8 }} width={28} allowDecimals={false} />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} />
+                    {types.map(t => (
+                      <Bar key={t} dataKey={t} stackId="a" fill={typeColors[t] || '#a0aec0'} name={t} radius={types.indexOf(t) === types.length - 1 ? [2, 2, 0, 0] : [0, 0, 0, 0]} />
+                    ))}
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
-          )}
+            )
+          })()}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
             {/* KEV - Actively Exploited */}
@@ -679,23 +691,41 @@ export default function CyberPage() {
             </div>
           </div>
 
-          {/* Activity timeline */}
-          {(ransomware?.daily?.length || 0) > 0 && (
+          {/* Activity by threat actor */}
+          {(ransomware?.daily?.length || 0) > 0 && (() => {
+            const groups = ransomware.daily_groups || []
+            const allKeys = groups.length > 0 ? [...groups, 'Other'] : ['Other']
+            const grpColors = ['#c53030', '#dd6b20', '#d69e2e', '#38a169', '#2c5282', '#6b46c1', '#975a16', '#3182ce', '#a0aec0']
+            return (
             <div style={{ ...s.sideCard, marginBottom: '16px' }}>
-              <div style={s.cardTitle}>Ransomware Attack Activity (90d)</div>
-              <div style={{ height: '140px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <div style={s.cardTitle}>Attack Activity by Group (90d)</div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {allKeys.map((g, i) => (
+                    <span key={g} style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '8px', color: '#718096' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '1px', background: grpColors[i] || '#a0aec0' }} />
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div style={{ height: '180px' }}>
                 <ResponsiveContainer>
-                  <BarChart data={ransomware.daily}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" />
+                  <BarChart data={ransomware.daily} barCategoryGap="10%">
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" vertical={false} />
                     <XAxis dataKey="date" tick={{ fontSize: 8 }} tickFormatter={d => d.slice(5)} />
                     <YAxis tick={{ fontSize: 8 }} width={25} allowDecimals={false} />
-                    <RTooltip contentStyle={{ fontSize: '10px' }} />
-                    <Bar dataKey="count" fill="#dd6b20" radius={[2, 2, 0, 0]} name="Attacks" />
+                    <RTooltip contentStyle={{ fontSize: '10px', border: '1px solid #e2e8f0', borderRadius: '4px' }} />
+                    {allKeys.map((g, i) => (
+                      <Bar key={g} dataKey={g} stackId="a" fill={grpColors[i] || '#a0aec0'} name={g}
+                        radius={i === allKeys.length - 1 ? [2, 2, 0, 0] : [0, 0, 0, 0]} />
+                    ))}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
-          )}
+            )
+          })()}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '16px' }}>
             {/* Top groups */}
@@ -745,23 +775,38 @@ export default function CyberPage() {
             </div>
           </div>
 
-          {/* Targeted sectors */}
-          {topSectors.length > 0 && (
-            <div style={{ ...s.sideCard, marginTop: '16px' }}>
-              <div style={s.cardTitle}>Targeted Sectors</div>
-              <div style={{ height: '250px' }}>
-                <ResponsiveContainer>
-                  <BarChart data={topSectors} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f3f5" />
-                    <XAxis type="number" tick={{ fontSize: 9 }} />
-                    <YAxis dataKey="sector" type="category" tick={{ fontSize: 9 }} width={120} />
-                    <RTooltip contentStyle={{ fontSize: '10px' }} />
-                    <Bar dataKey="count" fill="#6b46c1" radius={[0, 2, 2, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+          {/* Sector & Country breakdown */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            {(ransomware?.sectors?.length || 0) > 0 && (
+              <div style={s.sideCard}>
+                <div style={s.cardTitle}>Targeted Sectors</div>
+                {ransomware.sectors.map((sec, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
+                    <span style={{ fontSize: '11px', color: '#1a202c', flex: 1, fontWeight: i < 3 ? '700' : '400' }}>{sec.sector}</span>
+                    <div style={{ width: '100px', height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${Math.min(100, (sec.count / (ransomware.sectors[0]?.count || 1)) * 100)}%`, background: '#6b46c1', borderRadius: '2px' }} />
+                    </div>
+                    <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#6b46c1', fontWeight: '700', width: '28px', textAlign: 'right' }}>{sec.count}</span>
+                  </div>
+                ))}
               </div>
-            </div>
-          )}
+            )}
+            {(ransomware?.countries?.length || 0) > 0 && (
+              <div style={s.sideCard}>
+                <div style={s.cardTitle}>Targeted Countries</div>
+                {ransomware.countries.map((co, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
+                    onClick={() => goCountry(co.country)}>
+                    <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color: '#2c5282', width: '28px' }}>{co.country}</span>
+                    <div style={{ flex: 1, height: '12px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${Math.min(100, (co.count / (ransomware.countries[0]?.count || 1)) * 100)}%`, background: '#2c5282', borderRadius: '2px' }} />
+                    </div>
+                    <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: '#2c5282', fontWeight: '700', width: '28px', textAlign: 'right' }}>{co.count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

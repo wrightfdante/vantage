@@ -837,19 +837,45 @@ def get_ransomware_data(
                 "country": countries[0] if countries else None,
             })
 
-        daily = db.execute(text("""
-            SELECT DATE(COALESCE(first_seen, created_at)) AS day, COUNT(*) AS cnt
+        top_groups = sorted(by_group.items(), key=lambda x: x[1], reverse=True)[:20]
+        top_group_names = [g for g, _ in top_groups[:8]]
+
+        daily_rows = db.execute(text("""
+            SELECT DATE(COALESCE(first_seen, created_at)) AS day,
+                   COALESCE(malware_family, attributed_actor, 'Unknown') AS grp,
+                   COUNT(*) AS cnt
             FROM cyber_threats
             WHERE threat_type = 'ransomware' AND created_at >= :start
-            GROUP BY DATE(COALESCE(first_seen, created_at)) ORDER BY day
+            GROUP BY day, grp ORDER BY day
         """), {"start": start}).fetchall()
 
-        top_groups = sorted(by_group.items(), key=lambda x: x[1], reverse=True)[:20]
+        daily_map = {}
+        for r in daily_rows:
+            d = str(r[0])
+            if d not in daily_map:
+                daily_map[d] = {"date": d}
+            grp = r[1] if r[1] in top_group_names else "Other"
+            daily_map[d][grp] = daily_map[d].get(grp, 0) + r[2]
+        daily = sorted(daily_map.values(), key=lambda x: x["date"])
+
+        sector_counts = {}
+        country_counts = {}
+        for t in attacks:
+            for sec in (t.target_sectors or []):
+                sector_counts[sec] = sector_counts.get(sec, 0) + 1
+            for co in (t.target_countries or []):
+                country_counts[co] = country_counts.get(co, 0) + 1
+        top_sectors = sorted(sector_counts.items(), key=lambda x: x[1], reverse=True)[:12]
+        top_countries = sorted(country_counts.items(), key=lambda x: x[1], reverse=True)[:12]
+
         return {
             "total": len(attacks),
             "attacks": recent,
             "top_groups": [{"group": g, "count": c} for g, c in top_groups],
-            "daily": [{"date": str(r[0]), "count": r[1]} for r in daily],
+            "daily": daily,
+            "daily_groups": top_group_names,
+            "sectors": [{"sector": s, "count": c} for s, c in top_sectors],
+            "countries": [{"country": co, "count": c} for co, c in top_countries],
         }
     return _cached(f"ransomware:{days}", 120, _build)
 
