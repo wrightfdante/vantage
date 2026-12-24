@@ -557,17 +557,26 @@ async def run_initial_ingestion():
     )
     logger.info("Phase 2 complete: all data sources ingested")
 
-    # Phase 2b: Historical backfills (run in background, don't block startup)
-    asyncio.create_task(_run_historical_backfill())
-    asyncio.create_task(_run_gdelt_backfill())
+    # Phase 2b: Historical backfills (sequential to avoid memory spikes)
+    try:
+        await _run_historical_backfill()
+    except Exception as e:
+        logger.error(f"Historical backfill failed: {e}")
+    try:
+        await _run_gdelt_backfill()
+    except Exception as e:
+        logger.error(f"GDELT backfill failed: {e}")
 
-    # Phase 3: Quick analysis pass (NLP is deferred to the scheduler)
-    await asyncio.gather(
-        _run_anomaly(),
-        _run_correlation(),
-        _run_profiles(),
-        _run_geopolitical_intel(),
-        return_exceptions=True,
-    )
+    # Phase 3: Quick analysis pass (sequential to limit memory)
+    for label, fn in [
+        ("anomaly", _run_anomaly),
+        ("correlation", _run_correlation),
+        ("profiles", _run_profiles),
+        ("geopolitical_intel", _run_geopolitical_intel),
+    ]:
+        try:
+            await fn()
+        except Exception as e:
+            logger.error(f"Phase 3 {label} failed: {e}")
     logger.info("Phase 3 complete: initial analysis done")
     logger.info("Initial ingestion complete — scheduler handles NLP, deep scans, and ongoing updates")

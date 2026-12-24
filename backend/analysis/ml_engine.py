@@ -117,10 +117,12 @@ def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
         entities = db.query(Entity).filter(Entity.active.is_(True)).all()
         logger.info("Checking %d entities for embedding updates", len(entities))
 
-        # Build lookup of existing embeddings keyed by entity_id
-        existing: dict[int, EntityEmbedding] = {}
-        for emb in db.query(EntityEmbedding).all():
-            existing[emb.entity_id] = emb
+        # Build lookup of existing text hashes only (not full ORM objects)
+        existing_hashes: dict[int, str] = {}
+        existing_ids: set[int] = set()
+        for eid, thash in db.query(EntityEmbedding.entity_id, EntityEmbedding.text_hash).all():
+            existing_hashes[eid] = thash
+            existing_ids.add(eid)
 
         # Collect entities that need (re-)embedding
         to_embed: list[tuple[Entity, str, str]] = []  # (entity, text, hash)
@@ -132,8 +134,8 @@ def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
                 f"Country: {entity.country_code or 'unknown'}"
             )
             h = _text_hash(text)
-            prev = existing.get(entity.id)
-            if prev is None or prev.text_hash != h:
+            prev_hash = existing_hashes.get(entity.id)
+            if prev_hash is None or prev_hash != h:
                 to_embed.append((entity, text, h))
 
         if to_embed:
@@ -146,11 +148,14 @@ def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
 
             for (entity, _text, h), vec in zip(batch, vectors):
                 vec_list = vec.tolist()
-                prev = existing.get(entity.id)
-                if prev is not None:
-                    prev.embedding = vec_list
-                    prev.text_hash = h
-                    prev.embedding_model = settings.embedding_model
+                if entity.id in existing_ids:
+                    db.query(EntityEmbedding).filter(
+                        EntityEmbedding.entity_id == entity.id
+                    ).update({
+                        EntityEmbedding.embedding: vec_list,
+                        EntityEmbedding.text_hash: h,
+                        EntityEmbedding.embedding_model: settings.embedding_model,
+                    })
                 else:
                     emb = EntityEmbedding(
                         entity_id=entity.id,
@@ -159,21 +164,26 @@ def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
                         text_hash=h,
                     )
                     db.add(emb)
+                    existing_ids.add(entity.id)
                 stats["entities_embedded"] += 1
 
             db.commit()
+            db.expire_all()
 
-        # --- NewsArticles without embeddings ---
-        articles = (
-            db.query(NewsArticle)
-            .filter(NewsArticle.embedding_vector.is_(None))
-            .all()
-        )
-        if articles:
-            logger.info("Embedding %d news articles", len(articles))
+        # --- NewsArticles without embeddings (batched) ---
+        while True:
+            batch = (
+                db.query(NewsArticle)
+                .filter(NewsArticle.embedding_vector.is_(None))
+                .limit(batch_size)
+                .all()
+            )
+            if not batch:
+                break
 
-        for i in range(0, len(articles), batch_size):
-            batch = articles[i : i + batch_size]
+            if stats["articles_embedded"] == 0:
+                logger.info("Embedding news articles in batches of %d", batch_size)
+
             texts = []
             for art in batch:
                 content_prefix = (art.content or "")[:200]
@@ -186,6 +196,7 @@ def generate_entity_embeddings(batch_size: int = 50) -> dict[str, int]:
                 stats["articles_embedded"] += 1
 
             db.commit()
+            db.expire_all()
 
     except Exception:
         db.rollback()
@@ -227,17 +238,17 @@ def find_similar_entities(
 
         target_vec = np.array(target_emb.embedding, dtype=np.float32)
 
-        # Load all other embeddings
         others = (
-            db.query(EntityEmbedding)
+            db.query(EntityEmbedding.entity_id, EntityEmbedding.embedding)
             .filter(EntityEmbedding.entity_id != entity_id)
             .all()
         )
         if not others:
             return []
 
-        entity_ids = [o.entity_id for o in others]
-        matrix = np.array([o.embedding for o in others], dtype=np.float32)
+        entity_ids = [o[0] for o in others]
+        matrix = np.array([o[1] for o in others], dtype=np.float32)
+        del others
         sims = _cosine_similarity_matrix(target_vec, matrix)
 
         # Filter and rank
@@ -290,37 +301,49 @@ def find_similar_articles(
         target_vec = np.array(target.embedding_vector, dtype=np.float32)
 
         others = (
-            db.query(NewsArticle)
+            db.query(NewsArticle.id, NewsArticle.embedding_vector)
             .filter(
                 NewsArticle.id != article_id,
                 NewsArticle.embedding_vector.isnot(None),
             )
+            .limit(5000)
             .all()
         )
         if not others:
             return []
 
-        article_ids = [a.id for a in others]
-        matrix = np.array([a.embedding_vector for a in others], dtype=np.float32)
+        article_ids = [r[0] for r in others]
+        matrix = np.array([r[1] for r in others], dtype=np.float32)
+        del others
         sims = _cosine_similarity_matrix(target_vec, matrix)
 
-        results: list[dict[str, Any]] = []
+        top_indices = []
         for idx in np.argsort(sims)[::-1]:
-            score = float(sims[idx])
-            if score < min_similarity:
+            if float(sims[idx]) < min_similarity:
                 break
-            art = others[idx]
-            results.append(
-                {
-                    "article_id": art.id,
-                    "title": art.title,
-                    "similarity_score": round(score, 4),
-                }
-            )
-            if len(results) >= top_k:
+            top_indices.append((article_ids[idx], float(sims[idx])))
+            if len(top_indices) >= top_k:
                 break
 
-        return results
+        if not top_indices:
+            return []
+
+        top_ids = [t[0] for t in top_indices]
+        title_map = {
+            r[0]: r[1]
+            for r in db.query(NewsArticle.id, NewsArticle.title)
+            .filter(NewsArticle.id.in_(top_ids))
+            .all()
+        }
+
+        return [
+            {
+                "article_id": aid,
+                "title": title_map.get(aid, ""),
+                "similarity_score": round(score, 4),
+            }
+            for aid, score in top_indices
+        ]
 
     finally:
         db.close()
@@ -441,6 +464,8 @@ def _discover_name_matches(min_confidence: float) -> int:
         articles = (
             db.query(NewsArticle)
             .filter(NewsArticle.entities_extracted.isnot(None))
+            .order_by(NewsArticle.published_at.desc())
+            .limit(3000)
             .all()
         )
 
@@ -498,12 +523,15 @@ def _discover_embedding_clusters(distance_threshold: float = 0.3) -> int:
     created = 0
 
     try:
-        embeddings = db.query(EntityEmbedding).all()
-        if len(embeddings) < 2:
+        rows = db.query(
+            EntityEmbedding.entity_id, EntityEmbedding.embedding
+        ).all()
+        if len(rows) < 2:
             return 0
 
-        entity_ids = [e.entity_id for e in embeddings]
-        matrix = np.array([e.embedding for e in embeddings], dtype=np.float32)
+        entity_ids = [r[0] for r in rows]
+        matrix = np.array([r[1] for r in rows], dtype=np.float32)
+        del rows
 
         # Normalise rows so cosine distance = 1 - dot(a, b)
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
@@ -584,8 +612,10 @@ def _discover_co_occurrences(min_cooccurrence: int = 3) -> int:
                         name_to_id[alias.strip().lower()] = ent.id
 
         articles = (
-            db.query(NewsArticle)
+            db.query(NewsArticle.id, NewsArticle.entities_extracted)
             .filter(NewsArticle.entities_extracted.isnot(None))
+            .order_by(NewsArticle.published_at.desc())
+            .limit(5000)
             .all()
         )
 
@@ -593,28 +623,27 @@ def _discover_co_occurrences(min_cooccurrence: int = 3) -> int:
         pair_count: Counter[tuple[int, int]] = Counter()
         pair_articles: dict[tuple[int, int], list[int]] = defaultdict(list)
 
-        for art in articles:
-            extracted = art.entities_extracted or []
+        for art_id, extracted_data in articles:
+            extracted = extracted_data or []
             art_texts = [
                 e["text"].lower()
                 for e in extracted
                 if isinstance(e, dict) and e.get("text")
             ]
 
-            # Resolve extracted names to known entity IDs
             matched_ids: set[int] = set()
             for text in art_texts:
                 eid = name_to_id.get(text)
                 if eid is not None:
                     matched_ids.add(eid)
 
-            # Record all pairs
             ids_sorted = sorted(matched_ids)
             for i in range(len(ids_sorted)):
                 for j in range(i + 1, len(ids_sorted)):
                     pair = (ids_sorted[i], ids_sorted[j])
                     pair_count[pair] += 1
-                    pair_articles[pair].append(art.id)
+                    pair_articles[pair].append(art_id)
+        del articles
 
         # Create relationships for frequent co-occurrences
         for (src, tgt), count in pair_count.items():
@@ -1718,25 +1747,40 @@ def resolve_entities(similarity_threshold: float = 0.85) -> dict[str, int]:
                     if _fuzzy_ratio(name_i, name_j) >= similarity_threshold:
                         union(group[i].id, group[j].id)
 
-        # --- Strategy B: Embedding similarity ---
-        embeddings = db.query(EntityEmbedding).all()
-        if len(embeddings) >= 2:
-            emb_map: dict[int, np.ndarray] = {}
-            for emb in embeddings:
-                if emb.embedding:
-                    emb_map[emb.entity_id] = np.array(emb.embedding, dtype=np.float32)
+        # --- Strategy B: Embedding similarity (matrix approach) ---
+        emb_rows = db.query(
+            EntityEmbedding.entity_id, EntityEmbedding.embedding
+        ).all()
+        if len(emb_rows) >= 2:
+            emb_entity_ids = [r[0] for r in emb_rows if r[1]]
+            emb_vectors = np.array(
+                [r[1] for r in emb_rows if r[1]], dtype=np.float32,
+            )
+            del emb_rows
 
-            emb_ids = list(emb_map.keys())
-            for i in range(len(emb_ids)):
-                for j in range(i + 1, len(emb_ids)):
-                    eid_a, eid_b = emb_ids[i], emb_ids[j]
-                    # Only merge via embedding if same type
-                    ent_a = next((e for e in entities if e.id == eid_a), None)
-                    ent_b = next((e for e in entities if e.id == eid_b), None)
-                    if ent_a and ent_b and ent_a.entity_type == ent_b.entity_type:
-                        sim = _cosine_similarity(emb_map[eid_a], emb_map[eid_b])
-                        if sim >= similarity_threshold:
-                            union(eid_a, eid_b)
+            entity_type_map = {e.id: e.entity_type for e in entities}
+
+            norms = np.linalg.norm(emb_vectors, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            emb_normed = emb_vectors / norms
+            del emb_vectors, norms
+
+            for etype in set(entity_type_map.values()):
+                type_indices = [
+                    i for i, eid in enumerate(emb_entity_ids)
+                    if entity_type_map.get(eid) == etype
+                ]
+                if len(type_indices) < 2:
+                    continue
+                sub = emb_normed[type_indices]
+                sim_matrix = sub @ sub.T
+                for i in range(len(type_indices)):
+                    for j in range(i + 1, len(type_indices)):
+                        if sim_matrix[i, j] >= similarity_threshold:
+                            union(
+                                emb_entity_ids[type_indices[i]],
+                                emb_entity_ids[type_indices[j]],
+                            )
 
         # --- Collect merge groups ---
         groups: dict[int, list[Entity]] = defaultdict(list)
@@ -3023,149 +3067,60 @@ async def run_ml_analysis() -> dict[str, Any]:
     All CPU-heavy work runs in a thread so the event loop stays responsive.
     """
     import asyncio
+    import gc
+
     logger.info("Starting ML analysis pipeline")
     results: dict[str, Any] = {}
 
-    # Stage 1: embeddings
-    try:
-        results["embeddings"] = await asyncio.to_thread(generate_entity_embeddings)
-        logger.info("Embeddings: %s", results["embeddings"])
-    except Exception:
-        logger.exception("Embedding generation failed")
-        results["embeddings"] = {"error": "failed"}
+    stages = [
+        ("embeddings", generate_entity_embeddings),
+        ("links", discover_entity_links),
+        ("trends", detect_entity_trends),
+        ("graph", analyze_knowledge_graph),
+        ("trending_topics", extract_trending_topics),
+        ("policy_impact", analyze_policy_impact),
+        ("cyber_impact", analyze_cyber_business_impact),
+        ("entity_resolution", resolve_entities),
+        ("escalation", forecast_escalation),
+        ("narratives", track_narratives),
+        ("anomalies", detect_anomalies),
+        ("sentiment_momentum", analyze_sentiment_momentum),
+        ("cross_domain_patterns", find_cross_domain_patterns),
+        ("entity_relationships", build_entity_relationships),
+    ]
 
-    # Stage 2: link discovery
-    try:
-        results["links"] = await asyncio.to_thread(discover_entity_links)
-        logger.info("Link discovery: %s", results["links"])
-    except Exception:
-        logger.exception("Link discovery failed")
-        results["links"] = {"error": "failed"}
-
-    # Stage 3: trend detection
-    try:
-        results["trends"] = await asyncio.to_thread(detect_entity_trends)
-        logger.info(
-            "Trends: %d trending, %d new",
-            len(results["trends"].get("trending", [])),
-            len(results["trends"].get("new_entities", [])),
-        )
-    except Exception:
-        logger.exception("Trend detection failed")
-        results["trends"] = {"error": "failed"}
-
-    # Stage 4: graph analysis
-    try:
-        results["graph"] = await asyncio.to_thread(analyze_knowledge_graph)
-        logger.info(
-            "Graph: %d nodes, %d edges",
-            results["graph"].get("node_count", 0),
-            results["graph"].get("edge_count", 0),
-        )
-    except Exception:
-        logger.exception("Graph analysis failed")
-        results["graph"] = {"error": "failed"}
-
-    # Stage 5: trending topics
-    try:
-        results["trending_topics"] = await asyncio.to_thread(extract_trending_topics)
-        logger.info("Trending topics: %d", len(results["trending_topics"]))
-    except Exception:
-        logger.exception("Trending topics failed")
-        results["trending_topics"] = {"error": "failed"}
-
-    # Stage 6: policy impact
-    try:
-        results["policy_impact"] = await asyncio.to_thread(analyze_policy_impact)
-        logger.info("Policy impacts: %d", len(results["policy_impact"]))
-    except Exception:
-        logger.exception("Policy impact analysis failed")
-        results["policy_impact"] = {"error": "failed"}
-
-    # Stage 7: cyber business impact
-    try:
-        results["cyber_impact"] = await asyncio.to_thread(analyze_cyber_business_impact)
-        logger.info("Cyber impacts: %d", len(results["cyber_impact"]))
-    except Exception:
-        logger.exception("Cyber business impact failed")
-        results["cyber_impact"] = {"error": "failed"}
-
-    # Stage 8: entity resolution
-    try:
-        results["entity_resolution"] = await asyncio.to_thread(resolve_entities)
-        logger.info("Entity resolution: %s", results["entity_resolution"])
-    except Exception:
-        logger.exception("Entity resolution failed")
-        results["entity_resolution"] = {"error": "failed"}
-
-    # Stage 9: escalation forecasting
-    try:
-        results["escalation"] = await asyncio.to_thread(forecast_escalation)
-        logger.info("Escalation forecast: %d countries assessed", len(results["escalation"]))
-    except Exception:
-        logger.exception("Escalation forecasting failed")
-        results["escalation"] = {"error": "failed"}
-
-    # Stage 10: narrative tracking
-    try:
-        results["narratives"] = await asyncio.to_thread(track_narratives)
-        logger.info("Narrative tracking: %d narratives tracked", len(results["narratives"]))
-    except Exception:
-        logger.exception("Narrative tracking failed")
-        results["narratives"] = {"error": "failed"}
-
-    # Stage 11: anomaly detection
-    try:
-        results["anomalies"] = await asyncio.to_thread(detect_anomalies)
-        logger.info("Anomaly detection: %d anomalies", len(results["anomalies"]))
-    except Exception:
-        logger.exception("Anomaly detection failed")
-        results["anomalies"] = {"error": "failed"}
-
-    # Stage 12: sentiment momentum
-    try:
-        results["sentiment_momentum"] = await asyncio.to_thread(analyze_sentiment_momentum)
-        logger.info("Sentiment momentum: %d countries", len(results["sentiment_momentum"]))
-    except Exception:
-        logger.exception("Sentiment momentum failed")
-        results["sentiment_momentum"] = {"error": "failed"}
-
-    # Stage 13: cross-domain semantic patterns
-    try:
-        results["cross_domain_patterns"] = await asyncio.to_thread(find_cross_domain_patterns)
-        logger.info("Cross-domain patterns: %d", len(results["cross_domain_patterns"]))
-    except Exception:
-        logger.exception("Cross-domain pattern detection failed")
-        results["cross_domain_patterns"] = {"error": "failed"}
-
-    # Stage 14: entity relationship extraction
-    try:
-        rel_count = await asyncio.to_thread(build_entity_relationships)
-        results["entity_relationships"] = {"created": rel_count}
-        logger.info("Entity relationships: %d created", rel_count)
-    except Exception:
-        logger.exception("Entity relationship building failed")
-        results["entity_relationships"] = {"error": "failed"}
+    for name, func in stages:
+        try:
+            result = await asyncio.to_thread(func)
+            count = len(result) if isinstance(result, (list, dict)) else result
+            logger.info("Stage %s complete: %s", name, count)
+            results[name] = "ok"
+        except Exception:
+            logger.exception("Stage %s failed", name)
+            results[name] = "failed"
+        gc.collect()
 
     # Stage 15: CISA KEV cross-reference
     try:
         from backend.ingestion.cisa_kev import ingest_cisa_kev
         kev_count = await asyncio.to_thread(ingest_cisa_kev)
-        results["cisa_kev"] = {"matched": kev_count}
         logger.info("CISA KEV: %d CVEs flagged as known-exploited", kev_count)
+        results["cisa_kev"] = "ok"
     except Exception:
         logger.exception("CISA KEV ingestion failed")
-        results["cisa_kev"] = {"error": "failed"}
+        results["cisa_kev"] = "failed"
+    gc.collect()
 
     # Stage 16: Bilateral tension index
     try:
         from backend.analysis.bilateral_tension import build_bilateral_tension_index
         tensions = await asyncio.to_thread(build_bilateral_tension_index)
-        results["bilateral_tensions"] = {"pairs": len(tensions)}
         logger.info("Bilateral tension index: %d pairs scored", len(tensions))
+        results["bilateral_tensions"] = "ok"
     except Exception:
         logger.exception("Bilateral tension index failed")
-        results["bilateral_tensions"] = {"error": "failed"}
+        results["bilateral_tensions"] = "failed"
+    gc.collect()
 
     logger.info("ML analysis pipeline complete")
     return results

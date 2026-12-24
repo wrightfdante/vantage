@@ -33,20 +33,14 @@ async def _background_ingestion():
             _run_policy_extraction, _run_continuous_discovery,
             _run_cyber_intel, _run_entity_enrichment,
         )
-        await asyncio.gather(
-            _run_news_nlp(),
-            _run_entity_extraction(),
-            _run_ml_analysis(),
-            _run_policy_extraction(),
-            return_exceptions=True,
-        )
-        await _run_continuous_discovery()
+        await _run_news_nlp()
+        await _run_entity_extraction()
+        await _run_ml_analysis()
+        await _run_policy_extraction()
         logger.info("First analysis cycle complete")
-        await asyncio.gather(
-            _run_cyber_intel(),
-            _run_entity_enrichment(),
-            return_exceptions=True,
-        )
+        await _run_continuous_discovery()
+        await _run_cyber_intel()
+        await _run_entity_enrichment()
         logger.info("Deep scans complete — platform fully populated")
     except Exception as e:
         logger.error(f"Initial ingestion failed: {e}")

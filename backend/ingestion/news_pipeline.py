@@ -32,30 +32,14 @@ logger = logging.getLogger("vantage.news")
 # Lazy-loaded singletons for heavy models
 # ---------------------------------------------------------------------------
 
-_nlp = None
-_embedder = None
-
-
 def _get_nlp():
-    global _nlp
-    if _nlp is None:
-        import spacy
-        _nlp = spacy.load(settings.spacy_model)
-        logger.info(f"Loaded spaCy model: {settings.spacy_model}")
-    return _nlp
+    from backend.analysis.ml_engine import _get_spacy
+    return _get_spacy()
 
 
 def _get_embedder():
-    global _embedder
-    if _embedder is None:
-        from sentence_transformers import SentenceTransformer
-        try:
-            _embedder = SentenceTransformer(settings.embedding_model)
-        except RuntimeError:
-            logger.warning("CUDA model load failed, falling back to CPU")
-            _embedder = SentenceTransformer(settings.embedding_model, device="cpu")
-        logger.info(f"Loaded embedding model: {settings.embedding_model}")
-    return _embedder
+    from backend.analysis.ml_engine import _get_embedding_model
+    return _get_embedding_model()
 
 
 # ---------------------------------------------------------------------------
@@ -1715,26 +1699,38 @@ def _create_entities_from_article(article: NewsArticle, db: Session) -> int:
     return created
 
 
-def backfill_entities_from_articles() -> int:
-    """One-time backfill: create Entity records from all processed articles."""
+def backfill_entities_from_articles(batch_size: int = 200) -> int:
+    """Create Entity records from processed articles, in batches."""
     db: Session = SessionLocal()
     total_created = 0
+    offset = 0
 
     try:
-        articles = (
-            db.query(NewsArticle)
-            .filter(
-                NewsArticle.processed == True,  # noqa: E712
-                NewsArticle.entities_extracted.isnot(None),
+        while True:
+            articles = (
+                db.query(NewsArticle)
+                .filter(
+                    NewsArticle.processed == True,  # noqa: E712
+                    NewsArticle.entities_extracted.isnot(None),
+                )
+                .order_by(NewsArticle.id)
+                .offset(offset)
+                .limit(batch_size)
+                .all()
             )
-            .all()
-        )
-        logger.info("Backfilling entities from %d processed articles", len(articles))
+            if not articles:
+                break
 
-        for article in articles:
-            total_created += _create_entities_from_article(article, db)
+            if offset == 0:
+                logger.info("Backfilling entities from processed articles (batch_size=%d)", batch_size)
 
-        db.commit()
+            for article in articles:
+                total_created += _create_entities_from_article(article, db)
+
+            db.commit()
+            db.expire_all()
+            offset += batch_size
+
         logger.info("Entity backfill complete: %d new entities created", total_created)
 
     except Exception as e:
@@ -1750,7 +1746,7 @@ def backfill_entities_from_articles() -> int:
 # Clustering
 # ---------------------------------------------------------------------------
 
-def cluster_articles(hours: int = 24, min_cluster_size: int = 2) -> int:
+def cluster_articles(hours: int = 24, min_cluster_size: int = 2, max_articles: int = 2000) -> int:
     """Group recent articles into topic clusters using TF-IDF + Agglomerative."""
     db: Session = SessionLocal()
     cluster_count = 0
@@ -1761,6 +1757,8 @@ def cluster_articles(hours: int = 24, min_cluster_size: int = 2) -> int:
             db.query(NewsArticle)
             .filter(NewsArticle.ingested_at >= cutoff)
             .filter(NewsArticle.processed == True)  # noqa: E712
+            .order_by(NewsArticle.ingested_at.desc())
+            .limit(max_articles)
             .all()
         )
 
@@ -1773,7 +1771,7 @@ def cluster_articles(hours: int = 24, min_cluster_size: int = 2) -> int:
             f"{a.title or ''} {a.summary or ''}" for a in articles
         ]
         vectorizer = TfidfVectorizer(
-            max_features=5000, stop_words="english", max_df=0.9, min_df=1,
+            max_features=3000, stop_words="english", max_df=0.9, min_df=1,
         )
         tfidf_matrix = vectorizer.fit_transform(texts)
 
@@ -1782,13 +1780,16 @@ def cluster_articles(hours: int = 24, min_cluster_size: int = 2) -> int:
         if n_samples < 2:
             return 0
 
+        from sklearn.metrics.pairwise import cosine_distances
+        dist_matrix = cosine_distances(tfidf_matrix)
         clustering = AgglomerativeClustering(
             n_clusters=None,
             distance_threshold=0.7,
-            metric="cosine",
+            metric="precomputed",
             linkage="average",
         )
-        labels = clustering.fit_predict(tfidf_matrix.toarray())
+        labels = clustering.fit_predict(dist_matrix)
+        del dist_matrix
 
         # Group articles by cluster label
         cluster_map: dict[int, list[int]] = {}

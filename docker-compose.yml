@@ -33,6 +33,8 @@ services:
       - ./backend:/app/backend
       - ./config.py:/app/config.py
       - hf_cache:/root/.cache/huggingface
+    mem_limit: 12g
+    memswap_limit: 12g
     deploy:
       resources:
         reservations:
@@ -46,7 +48,7 @@ services:
       timeout: 15s
       retries: 5
       start_period: 60s
-    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/backend", "--reload-dir", "/app"]
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
 
   frontend:
