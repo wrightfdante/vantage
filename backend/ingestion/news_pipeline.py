@@ -67,17 +67,12 @@ FEEDS = [
     {"url": "https://www.jpost.com/rss/rssfeedsfrontpage.aspx", "name": "Jerusalem Post", "category": "general"},
     {"url": "https://tass.com/rss/v2.xml", "name": "TASS", "category": "general"},
     {"url": "https://www.scmp.com/rss/91/feed", "name": "South China Morning Post", "category": "general"},
-    {"url": "https://apnews.com/feed", "name": "AP World", "category": "general"},
-    {"url": "https://www.cbc.ca/webfeed/rss/rss-world", "name": "CBC World", "category": "general"},
+    {"url": "https://feedx.net/rss/ap.xml", "name": "AP World", "category": "general"},
+    {"url": "https://rss.cbc.ca/lineup/world.xml", "name": "CBC World", "category": "general"},
     {"url": "https://www.euronews.com/rss?level=theme&name=news", "name": "Euronews", "category": "general"},
-    {"url": "https://rss.cnn.com/rss/edition_world.rss", "name": "CNN World", "category": "general"},
-    {"url": "https://rss.cnn.com/rss/edition_meast.rss", "name": "CNN Middle East", "category": "general"},
-    {"url": "https://rss.cnn.com/rss/edition_asia.rss", "name": "CNN Asia", "category": "general"},
-    {"url": "https://www.rt.com/rss/news/", "name": "RT News", "category": "general"},
     {"url": "https://www.globaltimes.cn/rss/outbrain.xml", "name": "Global Times", "category": "general"},
     {"url": "https://www.aa.com.tr/en/rss/default?cat=world", "name": "Anadolu Agency", "category": "general"},
     {"url": "https://www.middleeasteye.net/rss", "name": "Middle East Eye", "category": "general"},
-    {"url": "https://www.haaretz.com/cmlink/1.4475750", "name": "Haaretz", "category": "general"},
     # === Defense / conflict focused ===
     {"url": "https://www.defensenews.com/arc/outboundfeeds/rss/", "name": "Defense News", "category": "conflict"},
     {"url": "https://www.thedefensepost.com/feed/", "name": "Defense Post", "category": "conflict"},
@@ -90,7 +85,7 @@ FEEDS = [
     # === Humanitarian ===
     {"url": "https://reliefweb.int/updates/rss.xml", "name": "ReliefWeb", "category": "humanitarian"},
     {"url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml", "name": "UN News", "category": "humanitarian"},
-    {"url": "https://www.unicef.org/press-releases/rss", "name": "UNICEF", "category": "humanitarian"},
+    {"url": "https://www.unicef.org/stories/rss", "name": "UNICEF", "category": "humanitarian"},
     {"url": "https://www.who.int/rss-feeds/news-english.xml", "name": "WHO News", "category": "humanitarian"},
     # === Cyber / tech ===
     {"url": "https://feeds.feedburner.com/TheHackersNews", "name": "Hacker News", "category": "cyber"},
@@ -125,38 +120,25 @@ FEEDS = [
     {"url": "https://english.aawsat.com/feed", "name": "Asharq Al-Awsat", "category": "general"},
     {"url": "https://www.bangkokpost.com/rss/data/topstories.xml", "name": "Bangkok Post", "category": "general"},
     {"url": "https://www.japantimes.co.jp/feed/", "name": "Japan Times", "category": "general"},
-    {"url": "https://www.ynetnews.com/Integration/StoryRss2.xml", "name": "Ynet News", "category": "general"},
     {"url": "https://english.alaraby.co.uk/rss", "name": "New Arab", "category": "general"},
-    {"url": "https://www.voanews.com/api/z-oqteivm_q", "name": "VOA News", "category": "general"},
+    {"url": "https://www.voanews.com/rss/", "name": "VOA News", "category": "general"},
     {"url": "https://www.rfi.fr/en/rss", "name": "RFI English", "category": "general"},
     {"url": "https://thediplomat.com/feed/", "name": "The Diplomat", "category": "general"},
-    {"url": "https://arynews.tv/feed/", "name": "ARY News", "category": "general"},
     {"url": "https://tribune.com.pk/feed/home", "name": "Express Tribune", "category": "general"},
     {"url": "https://www.thehindu.com/news/international/feeder/default.rss", "name": "The Hindu", "category": "general"},
-    {"url": "https://www.monitor.co.ug/resource/rss/691150", "name": "Daily Monitor Uganda", "category": "general"},
-    {"url": "https://allafrica.com/tools/headlines/rss/africa/conflict.xml", "name": "AllAfrica Conflict", "category": "conflict"},
-    {"url": "https://allafrica.com/tools/headlines/rss/latest.xml", "name": "AllAfrica Latest", "category": "general"},
-    {"url": "https://en.mercopress.com/rss", "name": "MercoPress", "category": "general"},
-    {"url": "https://www.koreaherald.com/rss", "name": "Korea Herald", "category": "general"},
+    {"url": "https://www.koreaherald.com/rss/all", "name": "Korea Herald", "category": "general"},
     {"url": "https://www.straitstimes.com/news/world/rss.xml", "name": "Straits Times", "category": "general"},
     {"url": "https://globalnews.ca/feed/", "name": "Global News", "category": "general"},
     # === Policy / think tanks ===
-    {"url": "https://www.brookings.edu/feed/", "name": "Brookings", "category": "policy"},
+    {"url": "https://www.brookings.edu/feed", "name": "Brookings", "category": "policy"},
     {"url": "https://carnegieendowment.org/rss/solr/?lang=en", "name": "Carnegie", "category": "policy"},
-    {"url": "https://rusi.org/rss.xml", "name": "RUSI", "category": "policy"},
     {"url": "https://www.crisisgroup.org/rss.xml", "name": "Crisis Group", "category": "policy"},
     {"url": "https://www.foreignaffairs.com/rss.xml", "name": "Foreign Affairs", "category": "policy"},
-    {"url": "https://www.chathamhouse.org/rss", "name": "Chatham House", "category": "policy"},
-    {"url": "https://www.rand.org/feeds/content/rand/pubs/recently_published.xml", "name": "RAND", "category": "policy"},
     # === Additional high-volume sources ===
-    {"url": "https://www.bbc.co.uk/news/10628494/rss.xml", "name": "BBC Technology", "category": "cyber"},
+    {"url": "https://feeds.bbci.co.uk/news/technology/rss.xml", "name": "BBC Technology", "category": "cyber"},
     {"url": "https://www.telegraph.co.uk/news/rss.xml", "name": "Telegraph", "category": "general"},
     {"url": "https://feeds.nbcnews.com/nbcnews/public/world", "name": "NBC World", "category": "general"},
     {"url": "https://feeds.foxnews.com/foxnews/world", "name": "Fox World", "category": "general"},
-    {"url": "https://www.politico.eu/feed/", "name": "Politico EU", "category": "general"},
-    {"url": "https://english.alarabiya.net/tools/rss", "name": "Al Arabiya", "category": "general"},
-    {"url": "https://www.almayadeen.net/rss/all", "name": "Al Mayadeen", "category": "general"},
-    {"url": "https://www.presstv.ir/RSS", "name": "Press TV", "category": "general"},
     {"url": "https://www.axios.com/feeds/feed.rss", "name": "Axios", "category": "general"},
     {"url": "https://news.yahoo.com/rss/world", "name": "Yahoo World", "category": "general"},
     {"url": "https://www.business-standard.com/rss/international-news-10701.rss", "name": "Business Standard", "category": "general"},
@@ -165,7 +147,6 @@ FEEDS = [
     {"url": "https://www.taipeitimes.com/xml/index.rss", "name": "Taipei Times", "category": "general"},
     {"url": "https://www.koreatimes.co.kr/www/rss/world.xml", "name": "Korea Times", "category": "general"},
     {"url": "https://www.irna.ir/en/rss", "name": "IRNA", "category": "general"},
-    {"url": "https://thediplomat.com/feed/", "name": "Diplomat", "category": "policy"},
     # === Google News topic feeds (high volume) ===
     {"url": "https://news.google.com/rss/topics/CAAqIQgKIhtDQkFTRGdvSUwyMHZNREU0ZERFU0FtVnVLQUFQAQ", "name": "Google News Conflict", "category": "conflict"},
     {"url": "https://news.google.com/rss/search?q=economy+geopolitics&hl=en-US&gl=US&ceid=US:en", "name": "Google News Economy", "category": "finance"},
@@ -726,7 +707,7 @@ async def run_news_ingestion():
 
     total_new = 0
     headers = {
-        "User-Agent": "Vantage-Intel-Platform/0.1 (RSS aggregator)",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/rss+xml, application/xml, text/xml, */*",
     }
 
@@ -782,7 +763,7 @@ async def run_google_news_continuous():
 
     async with httpx.AsyncClient(
         timeout=30, follow_redirects=True,
-        headers={"User-Agent": "Vantage-Intel-Platform/0.1"},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"},
     ) as client:
         for query_text in GOOGLE_NEWS_QUERIES:
             q = quote(query_text)
