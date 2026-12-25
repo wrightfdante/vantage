@@ -26,9 +26,9 @@ _CAMEO_HOSTILE_ACTION = {"15", "16", "17", "18", "19", "20"}
 _CAMEO_SEVERITY = {
     "01": 0.0, "02": -0.1, "03": -0.15, "04": -0.1, "05": -0.2,
     "06": -0.15, "07": -0.2, "08": -0.2,
-    "09": 0.3, "10": 0.4, "11": 0.3, "12": 0.45,
-    "13": 0.55, "14": 0.65,
-    "15": 0.7, "16": 0.6, "17": 0.75, "18": 0.9, "19": 1.0, "20": 1.0,
+    "09": 0.1, "10": 0.2, "11": 0.15, "12": 0.25,
+    "13": 0.35, "14": 0.3,
+    "15": 0.6, "16": 0.4, "17": 0.35, "18": 0.8, "19": 1.0, "20": 1.0,
 }
 
 _CAMEO_LABEL = {
@@ -86,7 +86,11 @@ def detect_escalation_sequences(days: int = 60) -> list[dict[str, Any]]:
             })
 
         for (ca, cb), events in pair_sequences.items():
-            if len(events) < 4:
+            if len(events) < 8:
+                continue
+
+            unique_days = len({e["date"].date() if hasattr(e["date"], "date") else e["date"] for e in events})
+            if unique_days < 3:
                 continue
 
             severities = [e["severity"] for e in events]
@@ -126,25 +130,30 @@ def detect_escalation_sequences(days: int = 60) -> list[dict[str, Any]]:
             else:
                 current_phase = "mixed"
 
+            has_kinetic = any(e["code"] in {"15", "18", "19", "20"} for e in events[-win:])
+
             # Pattern classification
-            if velocity > 0.15 and late_avg > 0.5:
+            if velocity > 0.15 and late_avg > 0.5 and has_kinetic:
                 pattern = "escalating"
-                esc_prob = min(1.0, 0.5 + velocity + acceleration * 0.5)
+                esc_prob = min(0.95, 0.3 + velocity * 0.5 + acceleration * 0.3)
+            elif velocity > 0.15 and late_avg > 0.35:
+                pattern = "escalating"
+                esc_prob = min(0.7, 0.2 + velocity * 0.4)
             elif velocity < -0.15 and late_avg < early_avg:
                 pattern = "de-escalating"
-                esc_prob = max(0, 0.3 - abs(velocity))
-            elif overall_avg > 0.6 and volatility < 0.15:
+                esc_prob = max(0, 0.2 - abs(velocity))
+            elif overall_avg > 0.5 and has_kinetic and volatility < 0.15:
                 pattern = "sustained_hostility"
-                esc_prob = min(1.0, overall_avg)
+                esc_prob = min(0.85, overall_avg * 0.8)
             elif volatility > 0.25:
                 pattern = "volatile"
-                esc_prob = min(1.0, 0.4 + volatility)
-            elif overall_avg < 0.2:
+                esc_prob = min(0.6, 0.2 + volatility * 0.5)
+            elif overall_avg < 0.15:
                 pattern = "cooperative"
-                esc_prob = max(0, overall_avg)
+                esc_prob = max(0, overall_avg * 0.5)
             else:
                 pattern = "stable"
-                esc_prob = max(0, min(1.0, overall_avg * 0.5 + velocity * 0.3))
+                esc_prob = max(0, min(0.4, overall_avg * 0.3 + velocity * 0.2))
 
             # Code sequence (last 15 events)
             code_sequence = [e["code"] for e in events[-15:]]
