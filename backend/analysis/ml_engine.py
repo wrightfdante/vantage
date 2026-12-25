@@ -1918,7 +1918,7 @@ def forecast_escalation(
                     if cc not in country_names:
                         continue
                     risk = float(row.get("overall_risk", 0))
-                    if risk < 0.05:
+                    if risk < 0.01:
                         continue
 
                     or_val = _feat(cc, "overall_risk")
@@ -2502,7 +2502,7 @@ def _forecast_escalation_heuristic(
             delta = max(-0.15, min(0.25, delta))
             risk = round(min(1.0, max(0.0, profile_risk + delta)), 3)
 
-            if risk < 0.05:
+            if risk < 0.01:
                 continue
 
             # "escalating" = trending toward or in active armed conflict.
