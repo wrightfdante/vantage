@@ -178,7 +178,7 @@ export default function App() {
       safeJson(fetch('/api/heatmap')),
       safeJson(fetch('/api/countries')),
       safeJson(fetch(`/api/news?days=${timeRange}&limit=30`)),
-      safeJson(fetch('/api/conflicts?status=active_combat')),
+      safeJson(fetch('/api/conflicts')),
       safeJson(fetch('/api/stats/sparklines')),
       safeJson(fetch('/api/explore/categories')),
       safeJson(fetch('/api/political/overview')),
@@ -383,8 +383,8 @@ export default function App() {
 
           {/* Critical alerts banner */}
           {escalation.length > 0 && (() => {
-            const escCount = escalation.filter(e => e.trend === 'escalating').length
-            const topEsc = escalation.filter(e => e.trend === 'escalating').slice(0, 5)
+            const escCount = escalation.filter(e => e.trend === 'escalating' || e.trend === 'critical').length
+            const topEsc = escalation.filter(e => e.trend === 'escalating' || e.trend === 'critical').slice(0, 5)
             if (escCount === 0) return null
             return (
               <div style={{ padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(90deg, #fff5f5 0%, #fffff0 100%)', display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -633,9 +633,9 @@ export default function App() {
                             background: ec.bg, color: ec.fg,
                           }}>{(n.event_type || '').replace(/_/g, ' ')}</span>
                         )}
-                        {n.country_codes && n.country_codes.length > 0 && (
+                        {n.countries && n.countries.length > 0 && (
                           <span style={{ display: 'flex', gap: '3px' }}>
-                            {n.country_codes.slice(0, 2).map(cc => (
+                            {n.countries.slice(0, 2).map(cc => (
                               <span key={cc} style={{ fontSize: '8px', fontFamily: 'monospace', color: '#2c5282', cursor: 'pointer' }}
                                 onClick={e => { e.stopPropagation(); navigate(`/country/${cc}`) }}>{cc}</span>
                             ))}
@@ -679,7 +679,7 @@ export default function App() {
                   const sc = statusColors[c.status] || { bg: '#ebf8ff', fg: '#2b6cb0' }
                   const escEntry = escalation.find(e => e.country_code === c.primary_country)
                   const liveTrend = escEntry?.trend || c.trend
-                  const trendMap = { escalating: { arrow: '↑', color: '#e53e3e' }, elevated: { arrow: '↗', color: '#dd6b20' }, stable: { arrow: '→', color: '#d69e2e' }, 'de-escalating': { arrow: '↓', color: '#38a169' } }
+                  const trendMap = { escalating: { arrow: '↑', color: '#e53e3e' }, critical: { arrow: '↑↑', color: '#9b2c2c' }, elevated: { arrow: '↗', color: '#dd6b20' }, moderate: { arrow: '↗', color: '#d69e2e' }, stable: { arrow: '→', color: '#d69e2e' }, 'de-escalating': { arrow: '↓', color: '#38a169' }, stalemate: { arrow: '■', color: '#2c5282' }, ongoing: { arrow: '→', color: '#dd6b20' } }
                   const tr = trendMap[liveTrend] || { arrow: '-', color: '#4a5568' }
                   const liveFatalities = escEntry?.fatalities || 0
                   return (
@@ -774,8 +774,8 @@ export default function App() {
                       <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color, width: '22px', textAlign: 'right' }}>{riskPct}</span>
                       <span style={{
                         fontSize: '7px', fontWeight: '700', padding: '1px 4px', borderRadius: '2px', textTransform: 'uppercase', width: '44px', textAlign: 'center',
-                        background: e.trend === 'escalating' ? '#fff5f5' : e.trend === 'elevated' ? '#fffff0' : '#f0fff4',
-                        color: e.trend === 'escalating' ? '#c53030' : e.trend === 'elevated' ? '#975a16' : '#276749',
+                        background: e.trend === 'escalating' ? '#fff5f5' : e.trend === 'critical' ? '#fff5f5' : e.trend === 'elevated' ? '#fffff0' : '#f0fff4',
+                        color: e.trend === 'escalating' ? '#c53030' : e.trend === 'critical' ? '#9b2c2c' : e.trend === 'elevated' ? '#975a16' : '#276749',
                       }}>{e.trend}</span>
                     </div>
                   )

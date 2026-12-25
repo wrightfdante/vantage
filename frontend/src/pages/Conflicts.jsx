@@ -72,6 +72,7 @@ const CONFLICT_COORDS = {
   IRQ: [44.4, 33.3], LBY: [17.2, 32.9], NGA: [7.5, 9.1], MOZ: [35.5, -15.4],
   PAK: [74.4, 34.0], IND: [76.0, 34.1], RUS: [37.6, 55.8], CHN: [121.5, 25.0],
   PHL: [117.0, 14.6], VNM: [112.0, 10.0], AZE: [47.0, 39.8],
+  HTI: [-72.3, 18.5], LBN: [35.5, 33.9], VEN: [-66.9, 10.5],
 }
 
 const ISO3_TO_ISO2 = {
@@ -434,7 +435,9 @@ function isGenericActor(name) {
 
 const statusColors = {
   active_combat:  { bg: '#fff5f5', fg: '#c53030' },
+  active:         { bg: '#fff5f5', fg: '#e53e3e' },
   escalating:     { bg: '#fffff0', fg: '#975a16' },
+  tensions:       { bg: '#fffff0', fg: '#d69e2e' },
   ceasefire:      { bg: '#fffff0', fg: '#d69e2e' },
   frozen:         { bg: '#ebf8ff', fg: '#2c5282' },
   resolved:       { bg: '#f0fff4', fg: '#276749' },
@@ -450,14 +453,21 @@ const typeColors = {
   separatist:     '#dd6b20',
   proxy_war:      '#6b46c1',
   cyber_conflict: '#2b6cb0',
+  political_crisis:      '#975a16',
+  geopolitical_tensions: '#2c5282',
+  gang_violence:         '#dd6b20',
 }
 
 const trendMap = {
   escalating:        { arrow: '↑', color: '#e53e3e', label: 'Escalating' },
+  critical:          { arrow: '↑↑', color: '#9b2c2c', label: 'Critical' },
   stable:            { arrow: '→', color: '#d69e2e', label: 'Stable' },
+  moderate:          { arrow: '↗', color: '#d69e2e', label: 'Moderate' },
   'de-escalating':   { arrow: '↓', color: '#38a169', label: 'De-escalating' },
   'de_escalating':   { arrow: '↓', color: '#38a169', label: 'De-escalating' },
   ceasefire:         { arrow: '■', color: '#2c5282', label: 'Ceasefire' },
+  stalemate:         { arrow: '■', color: '#2c5282', label: 'Stalemate' },
+  ongoing:           { arrow: '→', color: '#dd6b20', label: 'Ongoing' },
   unknown:           { arrow: '-', color: '#4a5568', label: 'Unknown' },
 }
 

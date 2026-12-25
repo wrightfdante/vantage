@@ -146,6 +146,11 @@ export default function AnalysisPage() {
   const [mlGeoNetwork, setMlGeoNetwork] = useState(null)
   const [commodityPrices, setCommodityPrices] = useState(null)
 
+  // Evidence chain state
+  const [evidenceFactor, setEvidenceFactor] = useState(null)
+  const [evidenceData, setEvidenceData] = useState(null)
+  const [evidenceLoading, setEvidenceLoading] = useState(false)
+
   // Policy state
   const [policyData, setPolicyData] = useState(null)
   const [policyLoading, setPolicyLoading] = useState(false)
@@ -264,6 +269,28 @@ export default function AnalysisPage() {
   }, [fcRegion, fcTrend, fcDays, fcConflictOnly, fcSort, fcCountrySearch])
 
   useEffect(() => { if (tab === 4 && !fcData && !fcLoading) runForecast() }, [tab])
+
+  const FACTOR_TO_EVIDENCE = {
+    profile_risk: 'profile', conflict_events: 'conflict', news_signal: 'news',
+    gdelt_signal: 'events', conflict_zone: 'conflict', sanctions_pressure: 'sanctions',
+    economic_stress: 'economic', dependency_risk: 'dependency', pressure_signal: 'news',
+    market_volatility: 'market', policy_activity: 'policy',
+  }
+  const fetchEvidence = useCallback((countryCode, factorKey) => {
+    const apiKey = FACTOR_TO_EVIDENCE[factorKey] || factorKey
+    if (evidenceFactor === factorKey && evidenceData) {
+      setEvidenceFactor(null)
+      setEvidenceData(null)
+      return
+    }
+    setEvidenceFactor(factorKey)
+    setEvidenceLoading(true)
+    setEvidenceData(null)
+    fetch(`/api/analysis/evidence-chain/${countryCode}/${apiKey}`)
+      .then(r => r.json())
+      .then(d => { setEvidenceData(d); setEvidenceLoading(false) })
+      .catch(() => { setEvidenceData({ summary: 'Failed to load evidence' }); setEvidenceLoading(false) })
+  }, [evidenceFactor, evidenceData])
 
   const runPolicy = useCallback(() => {
     setPolicyLoading(true)
@@ -2510,11 +2537,13 @@ export default function AnalysisPage() {
                   style={{ padding: '4px 8px', fontSize: '11px', border: '1px solid #e2e8f0', borderRadius: '3px' }}>
                   <option value="">All Levels</option>
                   <option value="escalating">Escalating</option>
+                  <option value="critical">Critical</option>
                   <option value="elevated">Elevated</option>
                   <option value="moderate">Moderate</option>
                   <option value="stable">Stable</option>
-                  <option value="escalating,elevated">Elevated+</option>
-                  <option value="escalating,elevated,moderate">Moderate+</option>
+                  <option value="escalating,critical">Critical+</option>
+                  <option value="escalating,critical,elevated">Elevated+</option>
+                  <option value="escalating,critical,elevated,moderate">Moderate+</option>
                 </select>
               </div>
               <div>
@@ -2559,12 +2588,13 @@ export default function AnalysisPage() {
             {[
               { label: 'Countries Assessed', value: data.length, color: '#1a202c' },
               { label: 'Escalating', value: data.filter(e => e.trend === 'escalating').length, color: '#c53030' },
+              { label: 'Critical', value: data.filter(e => e.trend === 'critical').length, color: '#9b2c2c' },
               { label: 'Elevated', value: data.filter(e => e.trend === 'elevated').length, color: '#dd6b20' },
               { label: 'Active Conflicts', value: data.filter(e => e.has_active_conflict).length, color: '#c53030' },
               { label: 'Fatalities', value: fmtNum(totalFatalities), color: '#9b2c2c' },
               { label: 'Avg Risk', value: data.length ? Math.round(data.reduce((s2, e) => s2 + (e.risk_score || 0), 0) / data.length * 100) : 0, color: '#2c5282' },
               { label: 'Compound Alerts', value: compoundRisks.length, color: compoundRisks.length > 0 ? '#c53030' : '#38a169' },
-              { label: 'Signal Sources', value: 12, color: '#38a169' },
+              { label: 'ML Models', value: data[0]?.model_version ? 'XGB' : 'Heuristic', color: data[0]?.model_version ? '#38a169' : '#d69e2e' },
             ].map(item => (
               <div key={item.label} style={s.statCell}>
                 <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '16px', fontWeight: '700', color: item.color }}>{item.value}</div>
@@ -2596,7 +2626,7 @@ export default function AnalysisPage() {
                       style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderBottom: '1px solid #f1f3f5', cursor: 'pointer',
                         background: isSelected ? '#ebf8ff' : '', borderLeft: isSelected ? '3px solid #2c5282' : '3px solid transparent',
                       }}
-                      onClick={() => setFcSelected(e)}>
+                      onClick={() => { setFcSelected(e); setEvidenceFactor(null); setEvidenceData(null) }}>
                       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', fontWeight: '700', color: '#2c5282', width: '26px' }}>{e.country_code}</span>
                       <span style={{ fontSize: '9px', color: '#1a202c', fontWeight: isSelected ? '700' : '400', width: '72px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.country_name}</span>
                       <div style={{ flex: 1, height: '6px', background: '#f1f3f5', borderRadius: '3px', overflow: 'hidden', display: 'flex' }}>
@@ -2607,6 +2637,7 @@ export default function AnalysisPage() {
                       </div>
                       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', fontWeight: '700', color, width: '22px', textAlign: 'right' }}>{rPct}</span>
                       {e.trend === 'escalating' && <span style={{ fontSize: '8px', color: '#c53030', lineHeight: 1 }}>&#9650;</span>}
+                      {e.trend === 'critical' && <span style={{ fontSize: '8px', color: '#9b2c2c', lineHeight: 1 }}>&#9670;</span>}
                       {e.trend === 'elevated' && <span style={{ fontSize: '8px', color: '#dd6b20', lineHeight: 1 }}>&#9650;</span>}
                       {e.has_active_conflict && <span style={{ fontSize: '5px', padding: '1px 3px', borderRadius: '2px', background: '#fff5f5', color: '#c53030', fontWeight: '700' }}>WAR</span>}
                     </div>
@@ -2656,7 +2687,7 @@ export default function AnalysisPage() {
                           <text x="18" y="20.5" textAnchor="middle" style={{ fontSize: '10px', fontWeight: '900', fill: '#fff', fontFamily: "'JetBrains Mono', monospace" }}>{riskPct}</text>
                         </svg>
                         <div style={{ fontSize: '8px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '1px', marginTop: '-4px',
-                          color: sel.trend === 'escalating' ? '#fc8181' : sel.trend === 'elevated' ? '#fbd38d' : '#68d391',
+                          color: sel.trend === 'escalating' ? '#fc8181' : sel.trend === 'critical' ? '#e53e3e' : sel.trend === 'elevated' ? '#fbd38d' : '#68d391',
                         }}>{sel.trend}</div>
                       </div>
                     </div>
@@ -2678,14 +2709,62 @@ export default function AnalysisPage() {
                     </div>
                     <div style={s.card}>
                       <div style={s.sectionTitle}>Risk Composition</div>
-                      <div style={{ fontSize: '9px', color: '#a0aec0', marginBottom: '8px' }}>Factors ranked by contribution</div>
+                      <div style={{ fontSize: '9px', color: '#a0aec0', marginBottom: '8px' }}>Click a factor to view evidence</div>
                       {topFactors.map(f => (
-                        <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                          <span style={{ fontSize: '9px', color: '#4a5568', width: '82px', textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.label}</span>
-                          <div style={{ flex: 1, height: '10px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden', position: 'relative' }}>
-                            <div style={{ height: '100%', width: `${f.value}%`, background: f.color, borderRadius: '2px', transition: 'width 0.3s' }} />
+                        <div key={f.key}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', cursor: 'pointer', padding: '1px 0', borderRadius: '2px', background: evidenceFactor === f.key ? '#f7fafc' : 'transparent' }}
+                            onClick={() => sel && fetchEvidence(sel.country_code, f.key)}>
+                            <span style={{ fontSize: '9px', color: evidenceFactor === f.key ? '#2c5282' : '#4a5568', fontWeight: evidenceFactor === f.key ? '700' : '400', width: '82px', textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.label}</span>
+                            <div style={{ flex: 1, height: '10px', background: '#f1f3f5', borderRadius: '2px', overflow: 'hidden', position: 'relative' }}>
+                              <div style={{ height: '100%', width: `${f.value}%`, background: f.color, borderRadius: '2px', transition: 'width 0.3s' }} />
+                            </div>
+                            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: f.value >= 60 ? '#c53030' : f.value >= 40 ? '#dd6b20' : '#1a202c', width: '24px', textAlign: 'right' }}>{f.value}</span>
                           </div>
-                          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', fontWeight: '700', color: f.value >= 60 ? '#c53030' : f.value >= 40 ? '#dd6b20' : '#1a202c', width: '24px', textAlign: 'right' }}>{f.value}</span>
+                          {evidenceFactor === f.key && (
+                            <div style={{ margin: '2px 0 6px 88px', padding: '8px 10px', background: '#f7fafc', border: '1px solid #e2e8f0', borderRadius: '3px', fontSize: '10px' }}>
+                              {evidenceLoading ? (
+                                <span style={{ color: '#a0aec0' }}>Loading evidence...</span>
+                              ) : evidenceData ? (
+                                <div>
+                                  <div style={{ fontWeight: '600', color: '#2d3748', marginBottom: '4px' }}>{evidenceData.summary || 'No summary'}</div>
+                                  {evidenceData.signal_value != null && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                                      <span style={{ color: '#718096' }}>Signal:</span>
+                                      <span style={{ fontFamily: 'monospace', fontWeight: '700', color: evidenceData.signal_value > 0.5 ? '#c53030' : '#1a202c' }}>{(evidenceData.signal_value * 100).toFixed(0)}%</span>
+                                    </div>
+                                  )}
+                                  {(evidenceData.evidence || []).slice(0, 3).map((ev, ei) => (
+                                    <div key={ei} style={{ padding: '4px 0', borderTop: '1px solid #e2e8f0', color: '#4a5568', fontSize: '9px' }}>
+                                      {ev.zones && ev.zones.map((z, zi) => (
+                                        <div key={zi} style={{ marginBottom: '2px' }}>
+                                          <span style={{ fontWeight: '600', color: z.status === 'active_combat' ? '#c53030' : '#2d3748' }}>{z.zone_name}</span>
+                                          <span style={{ marginLeft: '6px', color: '#718096' }}>{z.status?.replace(/_/g, ' ')} | {z.type?.replace(/_/g, ' ')}</span>
+                                          {z.fatalities > 0 && <span style={{ marginLeft: '6px', color: '#e53e3e' }}>{z.fatalities.toLocaleString()} fatalities</span>}
+                                        </div>
+                                      ))}
+                                      {ev.events && ev.events.slice(0, 3).map((evt, evi) => (
+                                        <div key={evi} style={{ marginLeft: '8px', fontSize: '8px', color: '#718096' }}>
+                                          {evt.event_type} — {evt.sub_event_type} ({evt.fatalities} fatal)
+                                        </div>
+                                      ))}
+                                      {ev.type === 'profile_scores' && (
+                                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                          {['conflict_risk', 'economic_risk', 'political_risk', 'cyber_risk', 'civil_unrest_risk'].map(k => ev[k] != null && (
+                                            <span key={k} style={{ fontFamily: 'monospace' }}>{k.replace(/_/g, ' ')}: {ev[k]}</span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {ev.title && <div>{ev.title}</div>}
+                                      {ev.source && <div style={{ color: '#a0aec0' }}>Source: {ev.source}</div>}
+                                      {ev.indicator_name && <div>{ev.indicator_name}: <span style={{ fontFamily: 'monospace' }}>{ev.latest_value}</span></div>}
+                                      {ev.issued && ev.issued.length > 0 && <div>Issued: {ev.issued.length} sanctions</div>}
+                                      {ev.affected_by && ev.affected_by.length > 0 && <div>Affected by: {ev.affected_by.length} sanctions</div>}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2901,7 +2980,7 @@ export default function AnalysisPage() {
                   const cStress = (fcEconStress || []).find(cs => cs.country_code === c.country_code)
                   return (
                     <div key={c.country_code} style={{ padding: '8px 12px', background: '#fff', border: '1px solid #feb2b2', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px' }}
-                      onClick={() => setFcSelected(c)}>
+                      onClick={() => { setFcSelected(c); setEvidenceFactor(null); setEvidenceData(null) }}>
                       <div>
                         <span style={{ fontFamily: 'monospace', fontSize: '10px', fontWeight: '700', color: '#c53030' }}>{c.country_code}</span>
                         <span style={{ fontSize: '9px', color: '#4a5568', marginLeft: '4px' }}>{c.country_name}</span>

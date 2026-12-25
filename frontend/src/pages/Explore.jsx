@@ -293,7 +293,7 @@ function PeopleTab({ navigate, loading: parentLoading, search }) {
           View All in People & Power →
         </span>
       </div>
-      {filtered.sort((a, b) => (a.country_code || '').localeCompare(b.country_code || '')).map((l, i) => (
+      {[...filtered].sort((a, b) => (a.country_code || '').localeCompare(b.country_code || '')).map((l, i) => (
         <div key={l.id || i}
           style={{
             padding: '10px 16px', borderBottom: '1px solid #e2e8f0',

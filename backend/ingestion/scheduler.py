@@ -256,6 +256,15 @@ def create_scheduler() -> AsyncIOScheduler:
         max_instances=1,
     )
 
+    # ML model training — every 6 hours
+    scheduler.add_job(
+        _run_ml_model_training,
+        trigger=IntervalTrigger(seconds=21600),
+        id="ml_model_training",
+        name="ML Prediction Model Training",
+        max_instances=1,
+    )
+
     return scheduler
 
 
@@ -512,6 +521,31 @@ async def _run_gdelt_backfill():
         logger.info(f"GDELT backfill complete: {total} events")
     except Exception as e:
         logger.error(f"GDELT backfill failed: {e}")
+
+
+async def _run_ml_model_training():
+    import asyncio
+    try:
+        from backend.analysis.feature_store import FeatureStore
+        from backend.analysis.prediction_models import get_predictor
+        from backend.database import SessionLocal
+
+        def _train():
+            db = SessionLocal()
+            try:
+                fs = FeatureStore()
+                features = fs.build_feature_matrix(db, period_days=30, lookback_months=6)
+                predictor = get_predictor()
+                metrics = predictor.train(features, force=False)
+                predictor.save_models()
+                return metrics
+            finally:
+                db.close()
+
+        metrics = await asyncio.to_thread(_train)
+        logger.info(f"ML model training complete: {len(metrics)} domain models trained")
+    except Exception as e:
+        logger.error(f"ML model training failed: {e}")
 
 
 async def run_initial_ingestion():

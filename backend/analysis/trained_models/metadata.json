@@ -1,0 +1,100 @@
+{
+  "trained_at": "2026-12-25T20:30:32.125678+00:00",
+  "feature_names": [
+    "conflict_event_count",
+    "conflict_fatalities",
+    "conflict_event_types",
+    "conflict_intensity_trend",
+    "conflict_zone_intensity",
+    "is_primary_conflict_zone",
+    "gdelt_event_volume",
+    "gdelt_conflict_ratio",
+    "gdelt_avg_goldstein",
+    "gdelt_volume_spike",
+    "gdelt_protest_ratio",
+    "gdelt_military_ratio",
+    "article_count",
+    "avg_sentiment",
+    "sentiment_std",
+    "negative_ratio",
+    "severity_avg",
+    "severity_max",
+    "pressure_tag_diversity",
+    "high_risk_pressure_ratio",
+    "inflation",
+    "unemployment",
+    "gdp_growth",
+    "current_account",
+    "trade_dependency",
+    "energy_dependency",
+    "debt_to_gdp",
+    "market_volatility",
+    "market_avg_return",
+    "political_stability_score",
+    "leader_approval",
+    "leader_tenure",
+    "policy_activity_count",
+    "coercive_policy_ratio",
+    "election_proximity_days",
+    "election_contested",
+    "election_significance",
+    "sanctions_count",
+    "overall_risk",
+    "conflict_count_7d",
+    "conflict_count_14d",
+    "conflict_count_30d",
+    "conflict_count_acceleration",
+    "sentiment_7d",
+    "sentiment_14d",
+    "sentiment_30d",
+    "sentiment_acceleration",
+    "gdelt_conflict_ratio_7d",
+    "gdelt_conflict_ratio_14d",
+    "gdelt_conflict_ratio_30d",
+    "gdelt_conflict_ratio_acceleration",
+    "market_volatility_7d",
+    "market_volatility_14d",
+    "market_volatility_30d",
+    "market_volatility_acceleration",
+    "sanctions_economic_stress",
+    "conflict_sentiment_divergence"
+  ],
+  "training_metrics": {
+    "conflict": {
+      "rmse": 0.11340432493514124,
+      "r2": 0.8042188295516165,
+      "n_train": 102,
+      "n_test": 34,
+      "classifier_auc": 1.0
+    },
+    "economic": {
+      "rmse": 0.043131082572867185,
+      "r2": 0.945668036192112,
+      "n_train": 102,
+      "n_test": 34
+    },
+    "political": {
+      "rmse": 0.03070078915260781,
+      "r2": 0.9807943041290835,
+      "n_train": 102,
+      "n_test": 34
+    },
+    "cyber": {
+      "rmse": 0.0,
+      "r2": 1.0,
+      "n_train": 102,
+      "n_test": 34
+    },
+    "meta": {
+      "rmse": 0.11921684301557157,
+      "r2": 0.5906522558821874
+    },
+    "training_time_seconds": 82.01
+  },
+  "domains": [
+    "conflict",
+    "economic",
+    "political",
+    "cyber"
+  ]
+}

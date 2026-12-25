@@ -205,11 +205,14 @@ def rebuild_country_profiles():
             # === CONFLICT RISK (0-100) ===
             conflict_risk = 0.0
 
-            # Conflict zones contribution
+            # Conflict zones contribution (kinetic only — cyber goes to cyber_risk)
             for z in zones:
+                if z["type"] in ("cyber_conflict", "cyber"):
+                    continue
                 status_scores = {
                     "active_combat": 40, "escalating": 35,
                     "ceasefire": 15, "frozen": 10, "resolved": 2,
+                    "tensions": 8, "stalemate": 25, "active": 30,
                 }
                 conflict_risk += status_scores.get(z["status"], 5)
                 conflict_risk += min(20, z["intensity"] * 20)
@@ -240,6 +243,11 @@ def rebuild_country_profiles():
 
             # === CYBER RISK (0-100) ===
             cyber_risk = 0.0
+
+            # Cyber conflict zones (from kinetic conflict_risk exclusion)
+            for z in zones:
+                if z["type"] in ("cyber_conflict", "cyber"):
+                    cyber_risk += min(15, z["intensity"] * 20)
 
             # APT groups attributed to this country
             apt_count = len(apt_groups)

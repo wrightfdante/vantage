@@ -155,27 +155,27 @@ export default function CountryPage() {
   }, [indicators])
 
   const gdpData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'NY.GDP.MKTP.KD.ZG').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +i.value.toFixed(2) })),
+    (indicators || []).filter(i => i.code === 'NY.GDP.MKTP.KD.ZG' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +Number(i.value).toFixed(2) })),
     [indicators]
   )
   const debtData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'GC.DOD.TOTL.GD.ZS').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +i.value.toFixed(1) })),
+    (indicators || []).filter(i => i.code === 'GC.DOD.TOTL.GD.ZS' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +Number(i.value).toFixed(1) })),
     [indicators]
   )
   const inflationData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'FP.CPI.TOTL.ZG').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +i.value.toFixed(2) })),
+    (indicators || []).filter(i => i.code === 'FP.CPI.TOTL.ZG' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +Number(i.value).toFixed(2) })),
     [indicators]
   )
   const unemploymentData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'SL.UEM.TOTL.ZS').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +i.value.toFixed(2) })),
+    (indicators || []).filter(i => i.code === 'SL.UEM.TOTL.ZS' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +Number(i.value).toFixed(2) })),
     [indicators]
   )
   const popData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'SP.POP.TOTL').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: i.value })),
+    (indicators || []).filter(i => i.code === 'SP.POP.TOTL' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: i.value })),
     [indicators]
   )
   const milData = useMemo(() =>
-    (indicators || []).filter(i => i.code === 'MS.MIL.XPND.GD.ZS').sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +i.value.toFixed(2) })),
+    (indicators || []).filter(i => i.code === 'MS.MIL.XPND.GD.ZS' && i.value != null).sort((a, b) => a.year - b.year).map(i => ({ year: i.year, value: +Number(i.value).toFixed(2) })),
     [indicators]
   )
 
@@ -269,11 +269,12 @@ export default function CountryPage() {
           {/* Escalation Risk Assessment */}
           {escalation && (() => {
             const f = escalation.factors || {}
-            const trendColors = { escalating: '#e53e3e', elevated: '#dd6b20', moderate: '#d69e2e', stable: '#38a169' }
-            const trendBg = { escalating: '#fff5f5', elevated: '#fffff0', moderate: '#fffff0', stable: '#f0fff4' }
+            const trendColors = { escalating: '#e53e3e', critical: '#9b2c2c', elevated: '#dd6b20', moderate: '#d69e2e', stable: '#38a169' }
+            const trendBg = { escalating: '#fff5f5', critical: '#fff5f5', elevated: '#fffff0', moderate: '#fffff0', stable: '#f0fff4' }
             const riskPct = Math.round(escalation.risk_score * 100)
             const factors = [
               { key: 'Country Risk Profile', val: f.profile_risk || 0, desc: 'Composite of conflict, political, unrest, economic, and cyber risk scores' },
+              { key: 'Conflict Events', val: f.conflict_events || 0, desc: 'ACLED armed conflict events normalised against baseline' },
               { key: 'News Sentiment', val: f.news_signal || 0, desc: 'Negative media coverage and conflict-related reporting from 50+ RSS feeds' },
               { key: 'Event Intelligence', val: f.gdelt_signal || 0, desc: 'Conflict event ratio and cooperation/hostility index' },
               { key: 'Active Conflict Zone', val: f.conflict_zone || 0, desc: 'Presence and intensity of tracked armed conflicts' },
@@ -283,6 +284,7 @@ export default function CountryPage() {
               { key: 'Dependency Risk', val: f.dependency_risk || 0, desc: 'Energy and trade concentration exposure to volatile partners' },
               { key: 'Pressure Signals', val: f.pressure_signal || 0, desc: 'Diversity and intensity of migration, fiscal, conflict, and sentiment pressures' },
               { key: 'Market Volatility', val: f.market_volatility || 0, desc: 'Stock market volatility and decline trends signalling instability' },
+              { key: 'Policy Activity', val: f.policy_activity || 0, desc: 'Ratio of coercive policy actions (sanctions, export controls, travel bans)' },
             ]
             return (
               <div style={s.panel}>
@@ -933,20 +935,23 @@ export default function CountryPage() {
                 {conflict_zones?.map((cz, i) => {
                   const statusColors = {
                     active_combat: { bg: '#fff5f5', fg: '#c53030' },
+                    active: { bg: '#fff5f5', fg: '#e53e3e' },
                     escalating: { bg: '#fffff0', fg: '#975a16' },
+                    tensions: { bg: '#fffff0', fg: '#d69e2e' },
                     ceasefire: { bg: '#fffff0', fg: '#d69e2e' },
                     frozen: { bg: '#ebf8ff', fg: '#2c5282' },
                     resolved: { bg: '#f0fff4', fg: '#276749' },
                   }
                   const sc2 = statusColors[cz.status] || { bg: '#ebf8ff', fg: '#2b6cb0' }
                   return (
-                    <div key={i} style={{ ...s.row, flexDirection: 'column', alignItems: 'stretch', gap: '4px', padding: '6px 16px' }}>
+                    <div key={i} style={{ ...s.row, flexDirection: 'column', alignItems: 'stretch', gap: '4px', padding: '6px 16px', cursor: 'pointer' }}
+                      onClick={() => navigate('/conflicts')}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{
                           fontSize: '8px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600',
                           textTransform: 'uppercase', background: sc2.bg, color: sc2.fg, whiteSpace: 'nowrap',
                         }}>{(cz.status || '').replace(/_/g, ' ')}</span>
-                        <span style={{ fontSize: '11px', color: '#1a202c', fontWeight: '600', flex: 1 }}>{cz.name}</span>
+                        <span style={{ fontSize: '11px', color: '#1a202c', fontWeight: '600', flex: 1, textDecoration: 'underline', textDecorationColor: '#cbd5e0' }}>{cz.name}</span>
                         {cz.type && <span style={{
                           fontSize: '8px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600',
                           textTransform: 'uppercase', background: '#ebf8ff', color: '#2b6cb0',
@@ -1161,51 +1166,6 @@ export default function CountryPage() {
             </div>
           )}
 
-          {/* News Feed */}
-          <div style={s.panel}>
-            <div style={s.panelHead}><span style={s.panelTitle}>News Feed ({news?.length || 0})</span></div>
-            <div style={{ maxHeight: '300px', overflow: 'auto' }}>
-              {news?.map((n, i) => {
-                const evtColors = {
-                  conflict: { bg: '#fff5f5', fg: '#c53030' },
-                  cooperation: { bg: '#f0fff4', fg: '#276749' },
-                  economic: { bg: '#fffff0', fg: '#975a16' },
-                  cyber: { bg: '#faf5ff', fg: '#6b46c1' },
-                  diplomatic: { bg: '#ebf8ff', fg: '#2c5282' },
-                }
-                const ec = evtColors[n.event_type] || { bg: '#ebf8ff', fg: '#2b6cb0' }
-                const sentColors = { positive: '#38a169', negative: '#e53e3e', neutral: '#d69e2e', mixed: '#805ad5' }
-                return (
-                  <div key={n.id || i} style={{
-                    display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 16px',
-                    borderBottom: '1px solid #f1f3f5', cursor: 'pointer', transition: 'background 0.1s',
-                  }}
-                    onMouseOver={e => e.currentTarget.style.background = '#f1f3f5'}
-                    onMouseOut={e => e.currentTarget.style.background = 'transparent'}
-                    onClick={() => n.url && window.open(n.url, '_blank')}>
-                    <span style={{
-                      width: '5px', height: '5px', borderRadius: '50%', flexShrink: 0,
-                      background: sentColors[n.sentiment] || '#4a5568',
-                    }} />
-                    {n.event_type && <span style={{
-                      fontSize: '8px', padding: '1px 4px', borderRadius: '2px', fontWeight: '600',
-                      textTransform: 'uppercase', letterSpacing: '0.3px', whiteSpace: 'nowrap',
-                      background: ec.bg, color: ec.fg,
-                    }}>{n.event_type}</span>}
-                    <span style={{
-                      fontSize: '11px', color: '#4a5568', flex: 1,
-                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    }} title={n.title}>{n.title}</span>
-                    <span style={{ fontSize: '9px', color: '#4a5568', whiteSpace: 'nowrap' }}>{n.source}</span>
-                    <span style={{ fontSize: '9px', color: '#a0aec0', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                      {n.date ? new Date(n.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
-                    </span>
-                  </div>
-                )
-              })}
-              {(!news?.length) && <div style={{ padding: '20px 16px', color: '#a0aec0', fontSize: '11px' }}>No recent news</div>}
-            </div>
-          </div>
         </div>
 
         {/* Right sidebar */}
@@ -1428,7 +1388,7 @@ export default function CountryPage() {
           <div style={s.sidePanel}>
             <div style={{ padding: '8px 12px' }}>
               <div style={{ fontSize: '10px', color: '#2b6cb0', cursor: 'pointer', padding: '4px 0' }}
-                onClick={() => navigate('/analysis')}>
+                onClick={() => navigate('/analysis?tab=4')}>
                 View Full Analysis Dashboard →
               </div>
             </div>

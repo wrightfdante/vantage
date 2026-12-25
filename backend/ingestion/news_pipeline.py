@@ -1372,7 +1372,7 @@ def _classify_pressures(text_lower: str) -> list[dict]:
 
 
 def _classify_event_type(text_lower: str) -> Optional[str]:
-    """Classify event type using embedding cosine similarity."""
+    """Classify event type using zero-shot MNLI, with embedding fallback."""
     if any(kw in text_lower for kw in _NON_GEOPOLITICAL):
         return None
 
@@ -1382,6 +1382,17 @@ def _classify_event_type(text_lower: str) -> Optional[str]:
         if not any(kw in text_lower for kw in conflict_kws):
             return "natural_disaster"
 
+    # Try zero-shot classification via VantageNLP
+    try:
+        nlp = _get_sentiment_classifier()
+        if nlp is not None:
+            result = nlp.classify_event_type(text_lower)
+            if result and result.get("top_score", 0) >= 0.3:
+                return result["top_label"]
+    except Exception:
+        pass
+
+    # Fallback: embedding cosine similarity
     try:
         embedder = _get_embedder()
         label_embs = _get_label_embeddings()
@@ -1415,54 +1426,29 @@ _sentiment_classifier = None
 
 
 def _get_sentiment_classifier():
-    """Lazy-load a lightweight sentiment model for more accurate scoring."""
+    """Lazy-load the upgraded NLP module (Cardiff RoBERTa sentiment)."""
     global _sentiment_classifier
     if _sentiment_classifier is None:
         try:
-            from transformers import pipeline as hf_pipeline
-            _sentiment_classifier = hf_pipeline(
-                "text-classification",
-                model="distilbert-base-uncased-finetuned-sst-2-english",
-                device=-1,
-                truncation=True,
-                max_length=512,
-            )
-            logger.info("Loaded DistilBERT sentiment model")
+            from backend.analysis.nlp_models import get_nlp
+            _sentiment_classifier = get_nlp()
+            logger.info("Loaded VantageNLP (Cardiff RoBERTa sentiment + zero-shot classification)")
         except Exception as e:
-            logger.warning(f"Could not load sentiment model, falling back to word-count: {e}")
+            logger.warning(f"Could not load VantageNLP, falling back to word-count: {e}")
     return _sentiment_classifier
 
 
 def _compute_sentiment(text_lower: str) -> tuple[float, float]:
     """
-    Sentiment scoring with DistilBERT fallback to word-count heuristic.
+    Sentiment scoring using Cardiff RoBERTa (twitter-roberta-base-sentiment-latest).
+    Falls back to word-count heuristic if the model isn't available.
     Returns (score, magnitude). score: -1 to 1, magnitude: 0 to 1.
     """
-    classifier = _get_sentiment_classifier()
-    if classifier is not None:
+    nlp = _get_sentiment_classifier()
+    if nlp is not None:
         try:
-            result = classifier(text_lower[:512])[0]
-            label = result["label"]
-            confidence = result["score"]
-            # SST-2 is a movie review model — for geopolitical content it
-            # outputs NEGATIVE with ~0.99 confidence for almost everything.
-            # Recalibrate: treat high-confidence NEGATIVE as mildly negative
-            # (factual reporting), reserve strong scores for extreme confidence.
-            if confidence < 0.55:
-                calibrated = 0.0
-            elif confidence < 0.70:
-                calibrated = (confidence - 0.55) * 0.67  # 0.0–0.1
-            elif confidence < 0.85:
-                calibrated = 0.10 + (confidence - 0.70) * 1.0  # 0.10–0.25
-            elif confidence < 0.95:
-                calibrated = 0.25 + (confidence - 0.85) * 1.5  # 0.25–0.40
-            elif confidence < 0.99:
-                calibrated = 0.40 + (confidence - 0.95) * 5.0  # 0.40–0.60
-            else:
-                calibrated = 0.60 + min(0.15, (confidence - 0.99) * 15.0)  # 0.60–0.75
-            score = calibrated if label == "POSITIVE" else -calibrated
-            magnitude = min(1.0, calibrated)
-            return round(score, 3), round(magnitude, 3)
+            result = nlp.analyze_sentiment(text_lower)
+            return round(result["score"], 3), round(result["magnitude"], 3)
         except Exception:
             pass
 

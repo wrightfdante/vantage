@@ -907,8 +907,52 @@ def get_ransomware_data(
         top_sector = top_sectors[0][0] if top_sectors else None
         top_country = top_countries[0][0] if top_countries else None
 
+        if not attacks:
+            try:
+                zones = db.execute(text(
+                    "SELECT name, description, attack_types, countries_involved, "
+                    "       intensity_score, status "
+                    "FROM conflict_zones "
+                    "WHERE (conflict_type = 'cyber_conflict' OR name ILIKE '%ransomware%') "
+                    "  AND attack_types IS NOT NULL"
+                )).fetchall()
+                for z in zones:
+                    desc_text = z[1] or ""
+                    atk_types = z[2] if isinstance(z[2], list) else []
+                    involved = z[3] if isinstance(z[3], list) else []
+                    import re
+                    groups_found = re.findall(
+                        r'(?:LockBit|BlackCat|ALPHV|Cl0p|Black Basta|Akira|Lazarus'
+                        r'|Fancy Bear|Cozy Bear|APT41|Volt Typhoon|Charming Kitten'
+                        r'|APT28|APT29|Sandworm|Turla|Kimsuky|Equation Group)',
+                        desc_text
+                    )
+                    for g in set(groups_found):
+                        by_group[g] = by_group.get(g, 0) + 1
+                    top_groups = sorted(by_group.items(), key=lambda x: x[1], reverse=True)
+                    for at in atk_types:
+                        sector_counts[at] = sector_counts.get(at, 0) + 1
+                    for co in involved:
+                        country_counts[co] = country_counts.get(co, 0) + 1
+                    recent.append({
+                        "id": None, "group": z[0],
+                        "victim": "Multiple sectors",
+                        "date": None,
+                        "description": desc_text[:300],
+                        "source_url": None,
+                        "sector": atk_types[0] if atk_types else None,
+                        "country": involved[0] if involved else None,
+                        "source": "conflict_zone_intel",
+                    })
+                top_sectors = sorted(sector_counts.items(), key=lambda x: x[1], reverse=True)[:12]
+                top_countries = sorted(country_counts.items(), key=lambda x: x[1], reverse=True)[:12]
+                top_sector = top_sectors[0][0] if top_sectors else None
+                top_country = top_countries[0][0] if top_countries else None
+            except Exception:
+                pass
+
         return {
-            "total": len(attacks),
+            "total": len(attacks) or len(recent),
             "attacks": recent,
             "top_groups": [{"group": g, "count": c} for g, c in top_groups],
             "daily": daily,
@@ -3774,6 +3818,21 @@ def evidence_chain(
     if cc not in country_names:
         return {"error": "Country not found"}
 
+    _FACTOR_MAP = {
+        "profile_risk": "profile", "conflict_events": "events",
+        "news_signal": "news", "gdelt_signal": "events",
+        "conflict_zone": "conflict", "sanctions_pressure": "sanctions",
+        "volume_spike": "events", "economic_stress": "economic",
+        "dependency_risk": "dependency", "pressure_signal": "pressures",
+        "market_volatility": "market", "policy_activity": "policy",
+        "conflict_risk": "conflict", "political_instability": "policy",
+        "cyber_threat": "cyber",
+        "confidence": "profile", "avg_news_sentiment": "news",
+        "avg_goldstein": "events", "gdelt_conflict_ratio": "events",
+        "news_conflict_ratio": "news",
+    }
+    factor = _FACTOR_MAP.get(factor, factor)
+
     topic_terms = []
     topic_params = {}
     if q:
@@ -3871,21 +3930,25 @@ def evidence_chain(
 
             topic_cf = _build_topic_filter(topic_terms, ["event_type", "notes"])
             events_rows = db.execute(text(f"""
-                SELECT id, event_type, fatalities, event_date, notes
+                SELECT id, event_type, fatalities, event_date, notes,
+                       sub_event_type, actor1, actor2
                 FROM conflict_events
-                WHERE country_code = :cc AND event_date >= :cutoff {topic_cf}
-                ORDER BY event_date DESC LIMIT 50
+                WHERE country_code = :cc AND event_date >= :cutoff
+                  AND event_type NOT IN ('protest', 'riot')
+                  {topic_cf}
+                ORDER BY fatalities DESC NULLS LAST, event_date DESC LIMIT 50
             """), base_params).fetchall()
             events_list = [{
                 "id": r[0], "event_type": r[1], "fatalities": r[2],
                 "date": r[3].isoformat() if r[3] else None,
                 "notes": (r[4] or "")[:200],
+                "sub_event_type": r[5], "actor1": r[6], "actor2": r[7],
             } for r in events_rows]
 
             active_zones = sum(1 for z in zone_list if z["status"] in ("active_combat", "active"))
             total_fatalities = sum(e["fatalities"] or 0 for e in events_list)
             max_intensity = max((z["intensity"] or 0 for z in zone_list), default=0)
-            signal_value = round(min(1.0, max_intensity / 10.0) if max_intensity else (0.5 if active_zones > 0 else 0.0), 3)
+            signal_value = round(min(1.0, max_intensity) if max_intensity else (0.5 if active_zones > 0 else 0.0), 3)
             summary = f"{len(zone_list)} conflict zones ({active_zones} active). {len(events_list)} events in 90d with {total_fatalities} fatalities. Max intensity: {max_intensity}."
             evidence = [{"zones": zone_list, "events": events_list}]
         except Exception:
@@ -4569,7 +4632,7 @@ def get_exploited_vulnerabilities():
 
 
 @router.get("/analysis/commodity-correlations")
-def get_commodity_correlations(commodity: str = Query(default="oil"), days: int = Query(default=30, le=90)):
+def get_commodity_correlations(commodity: str = Query(default="WTI Crude Oil"), days: int = Query(default=30, le=90)):
     try:
         from backend.ingestion.fred_data import get_commodity_correlations
         return get_commodity_correlations(commodity=commodity, days=days)

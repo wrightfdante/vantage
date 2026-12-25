@@ -1857,13 +1857,163 @@ def forecast_escalation(
     days_forecast: int = 7,
 ) -> list[dict[str, Any]]:
     """
-    Multi-source escalation risk predictor blending:
-      - Country risk profiles (conflict, political, unrest scores)
-      - GDELT event trends (normalised against per-country baseline)
-      - RSS/news sentiment per country
-      - Active conflict zone data
-      - Sanctions pressure
-    Returns countries sorted by composite risk (descending).
+    ML-based escalation forecast using XGBoost ensemble models.
+    Falls back to the heuristic approach if models aren't trained yet.
+    """
+    try:
+        from backend.analysis.prediction_models import get_predictor
+        from backend.analysis.feature_store import FeatureStore
+
+        predictor = get_predictor()
+        if predictor.is_trained:
+            db: Session = SessionLocal()
+            try:
+                cache_key = f"ml:{days_lookback}:{days_forecast}"
+                if (_forecast_cache["result"] is not None
+                        and time.time() < _forecast_cache["expires"]
+                        and _forecast_cache["key"] == cache_key):
+                    return _forecast_cache["result"]
+
+                fs = FeatureStore()
+                features = fs.build_feature_matrix(db, period_days=days_lookback)
+                predictions = predictor.predict(features)
+
+                from backend.models.countries import Country
+                from sqlalchemy import text
+                country_names = {}
+                for row in db.execute(text(
+                    "SELECT code, name FROM countries WHERE code IS NOT NULL"
+                )).fetchall():
+                    country_names[row[0]] = row[1]
+
+                def _feat(cc, col, default=0.0):
+                    if cc in features.index and col in features.columns:
+                        v = features.loc[cc, col]
+                        return float(v) if v == v else default
+                    return default
+
+                econ_by_cc: dict[str, dict] = {}
+                try:
+                    econ_rows = db.execute(text(
+                        "SELECT country_code, indicator_code, value "
+                        "FROM economic_indicators "
+                        "WHERE indicator_code IN ("
+                        "  'FP.CPI.TOTL.ZG', 'GC.DOD.TOTL.GD.ZS',"
+                        "  'SL.UEM.TOTL.ZS', 'NY.GDP.MKTP.KD.ZG',"
+                        "  'BN.CAB.XOKA.GD.ZS'"
+                        ") ORDER BY year DESC"
+                    )).fetchall()
+                    for er in econ_rows:
+                        cc_e = er[0]
+                        if cc_e not in econ_by_cc:
+                            econ_by_cc[cc_e] = {}
+                        if er[1] not in econ_by_cc[cc_e]:
+                            econ_by_cc[cc_e][er[1]] = float(er[2]) if er[2] is not None else None
+                except Exception:
+                    pass
+
+                forecasts = []
+                for _, row in predictions.iterrows():
+                    cc = row["country_code"]
+                    if cc not in country_names:
+                        continue
+                    risk = float(row.get("overall_risk", 0))
+                    if risk < 0.05:
+                        continue
+
+                    or_val = _feat(cc, "overall_risk")
+                    profile_risk = min(or_val / 100.0, 1.0) if or_val > 1 else or_val
+                    ce = _feat(cc, "conflict_event_count")
+                    conflict_events = min(ce / 50.0, 1.0)
+                    avg_sent = _feat(cc, "avg_sentiment")
+                    news_signal = max(-avg_sent, 0.0)
+                    gdelt_signal = _feat(cc, "gdelt_conflict_ratio")
+                    cz_prim = _feat(cc, "is_primary_conflict_zone")
+                    cz_int = _feat(cc, "conflict_zone_intensity")
+                    conflict_zone = min(cz_prim * cz_int, 1.0)
+                    sc = _feat(cc, "sanctions_count")
+                    sanctions_pressure = min(sc / 50.0, 1.0)
+                    volume_spike = min(_feat(cc, "gdelt_volume_spike") / 3.0, 1.0)
+                    econ_stress = float(row.get("economic_stress", 0))
+                    ed = _feat(cc, "energy_dependency")
+                    td = _feat(cc, "trade_dependency")
+                    dependency_risk = min((ed + td) / 100.0, 1.0)
+                    pressure_signal = _feat(cc, "high_risk_pressure_ratio")
+                    mv = _feat(cc, "market_volatility")
+                    market_vol = min(mv / 5.0, 1.0)
+                    policy_activity = _feat(cc, "coercive_policy_ratio")
+
+                    avg_gold = _feat(cc, "gdelt_avg_goldstein")
+
+                    if math.isnan(risk) or math.isinf(risk):
+                        risk = profile_risk
+                    forecasts.append({
+                        "country_code": cc,
+                        "country_name": country_names.get(cc, cc),
+                        "risk_score": round(risk, 3),
+                        "trend": row.get("trend", "moderate"),
+                        "event_count": int(_feat(cc, "gdelt_event_volume")),
+                        "news_count": int(_feat(cc, "article_count")),
+                        "has_active_conflict": bool(row.get("has_active_conflict", False)),
+                        "conflict_event_count": int(_feat(cc, "conflict_event_count")),
+                        "fatalities": int(_feat(cc, "conflict_fatalities")),
+                        "factors": {
+                            "profile_risk": round(profile_risk, 3),
+                            "conflict_events": round(conflict_events, 3),
+                            "news_signal": round(news_signal, 3),
+                            "gdelt_signal": round(gdelt_signal, 3),
+                            "conflict_zone": round(conflict_zone, 3),
+                            "sanctions_pressure": round(sanctions_pressure, 3),
+                            "volume_spike": round(volume_spike, 3),
+                            "economic_stress": round(econ_stress, 3),
+                            "dependency_risk": round(dependency_risk, 3),
+                            "pressure_signal": round(pressure_signal, 3),
+                            "market_volatility": round(market_vol, 3),
+                            "policy_activity": round(policy_activity, 3),
+                            "conflict_risk": round(float(row.get("conflict_risk", 0)), 3),
+                            "political_instability": round(float(row.get("political_instability", 0)), 3),
+                            "cyber_threat": round(float(row.get("cyber_threat", 0)), 3),
+                            "confidence": round(float(row.get("confidence", 0)), 3),
+                            "avg_news_sentiment": round(avg_sent, 3),
+                            "avg_goldstein": round(avg_gold, 2),
+                            "gdelt_conflict_ratio": round(gdelt_signal, 3),
+                        },
+                        "economic_detail": {
+                            "inflation": round(econ_by_cc.get(cc, {}).get("FP.CPI.TOTL.ZG"), 1) if econ_by_cc.get(cc, {}).get("FP.CPI.TOTL.ZG") is not None else None,
+                            "debt_to_gdp": round(econ_by_cc.get(cc, {}).get("GC.DOD.TOTL.GD.ZS"), 1) if econ_by_cc.get(cc, {}).get("GC.DOD.TOTL.GD.ZS") is not None else None,
+                            "unemployment": round(econ_by_cc.get(cc, {}).get("SL.UEM.TOTL.ZS"), 1) if econ_by_cc.get(cc, {}).get("SL.UEM.TOTL.ZS") is not None else None,
+                            "gdp_growth": round(econ_by_cc.get(cc, {}).get("NY.GDP.MKTP.KD.ZG"), 1) if econ_by_cc.get(cc, {}).get("NY.GDP.MKTP.KD.ZG") is not None else None,
+                            "current_account": round(econ_by_cc.get(cc, {}).get("BN.CAB.XOKA.GD.ZS"), 1) if econ_by_cc.get(cc, {}).get("BN.CAB.XOKA.GD.ZS") is not None else None,
+                        },
+                        "dependency_detail": {
+                            "energy_dependency_pct": round(ed, 1),
+                            "trade_exposure": round(td, 1),
+                        },
+                        "top_risk_factors": row.get("top_risk_factors", []),
+                        "model_version": "xgboost_ensemble_v1",
+                    })
+
+                forecasts.sort(key=lambda f: f["risk_score"], reverse=True)
+                _forecast_cache["result"] = forecasts
+                _forecast_cache["expires"] = time.time() + 600
+                _forecast_cache["key"] = cache_key
+                logger.info("ML forecast: %d countries assessed (model-based)", len(forecasts))
+                return forecasts
+            finally:
+                db.close()
+    except Exception:
+        logger.info("ML models not available, falling back to heuristic forecast")
+
+    return _forecast_escalation_heuristic(days_lookback, days_forecast)
+
+
+def _forecast_escalation_heuristic(
+    days_lookback: int = 30,
+    days_forecast: int = 7,
+) -> list[dict[str, Any]]:
+    """
+    Heuristic fallback escalation forecaster (original weighted-average approach).
+    Used when ML models haven't been trained yet.
     """
     from backend.models.events import GeopoliticalEvent
     from backend.models.news import NewsArticle
@@ -1973,13 +2123,18 @@ def forecast_escalation(
                 pressure_by_country[cc_p][tag] = pressure_by_country[cc_p].get(tag, 0) + 1
 
         # ── 4. Active conflict zones ──
-        # Only primary_country gets full intensity. countries_involved
-        # get a reduced signal — they're participants, not the theatre.
-        # Cyber/ransomware conflicts are excluded (already in cyber_risk profile).
-        conflict_countries: set[str] = set()
+        # Only the primary_country of active combat zones is flagged as
+        # having an active conflict. Peripheral countries_involved get a
+        # reduced signal. Territorial/maritime disputes and cyber ops are
+        # treated separately — they're geopolitical tensions, not wars.
+        conflict_primary: set[str] = set()
+        conflict_peripheral: set[str] = set()
         conflict_intensity: dict[str, float] = {}
+        conflict_raw_intensity: dict[str, float] = {}
         ACTIVE_STATUSES = ('active_combat', 'escalating', 'stalemate', 'active')
         CYBER_KEYWORDS = {'cyber', 'ransomware', 'hack'}
+        DISPUTE_KEYWORDS = {'dispute', 'tensions', 'strait', 'sea ', 'maritime',
+                            'territorial', 'border standoff'}
         try:
             rows = db.execute(text(
                 "SELECT primary_country, countries_involved, intensity_score, "
@@ -1995,20 +2150,35 @@ def forecast_escalation(
                 intensity = float(row[2] or 50)
                 primary = row[0]
                 involved = row[1] or []
+                is_dispute = any(kw in name_lower for kw in DISPUTE_KEYWORDS)
+                is_combat = status == 'active_combat'
                 if primary:
-                    conflict_countries.add(primary)
-                    conflict_intensity[primary] = max(
-                        conflict_intensity.get(primary, 0), intensity,
-                    )
+                    if is_dispute:
+                        conflict_peripheral.add(primary)
+                        conflict_intensity[primary] = max(
+                            conflict_intensity.get(primary, 0), intensity * 0.3,
+                        )
+                    else:
+                        conflict_primary.add(primary)
+                        conflict_intensity[primary] = max(
+                            conflict_intensity.get(primary, 0), intensity,
+                        )
                 for c in (involved if isinstance(involved, list) else []):
-                    if c and len(c) == 3:
-                        conflict_countries.add(c)
-                        if c == primary:
-                            continue
-                        mult = 1.0 if not primary else 0.5
+                    if c and len(c) == 3 and c != primary:
+                        conflict_peripheral.add(c)
+                        if is_dispute:
+                            mult = 0.15
+                        elif is_combat:
+                            mult = 0.35
+                        else:
+                            mult = 0.25
                         conflict_intensity[c] = max(
                             conflict_intensity.get(c, 0), intensity * mult,
                         )
+                        if is_combat:
+                            conflict_raw_intensity[c] = max(
+                                conflict_raw_intensity.get(c, 0), intensity,
+                            )
         except Exception:
             pass
 
@@ -2138,7 +2308,8 @@ def forecast_escalation(
             set(profiles.keys())
             | set(gdelt_agg.keys())
             | set(news_agg.keys())
-            | conflict_countries
+            | conflict_primary
+            | conflict_peripheral
         )
 
         for cc in all_codes:
@@ -2192,16 +2363,28 @@ def forecast_escalation(
                 avg_news_sentiment = 0.0
                 news_conflict_ratio = 0.0
 
-            # ── D. Conflict zone signal (0 or 0.3-1.0) ──
-            if cc in conflict_countries:
-                cz_intensity = conflict_intensity.get(cc, 0.5)
+            # ── D. Ground-truth conflict events (must come first) ──
+            ce_count = conflict_event_counts.get(cc, 0)
+            ce_fatal = conflict_fatalities.get(cc, 0)
+
+            # ── D2. Conflict zone signal ──
+            # Zone designation is context, not proof. Without ground-truth
+            # events the signal stays low. Primary theatres with actual
+            # fatalities get the full signal; peripheral or zero-event
+            # entries get a fraction.
+            cz_intensity = conflict_intensity.get(cc, 0.0)
+            if cc in conflict_primary and ce_fatal > 0:
                 conflict_zone_signal = max(0.3, min(1.0, cz_intensity))
+            elif cc in conflict_primary:
+                conflict_zone_signal = min(0.35, cz_intensity * 0.4)
+            elif cc in conflict_peripheral and ce_fatal > 0:
+                conflict_zone_signal = min(0.3, cz_intensity * 0.5)
+            elif cc in conflict_peripheral:
+                conflict_zone_signal = min(0.10, cz_intensity * 0.15)
             else:
                 conflict_zone_signal = 0.0
 
-            # ── D2. Direct conflict event signal (ground truth) ──
-            ce_count = conflict_event_counts.get(cc, 0)
-            ce_fatal = conflict_fatalities.get(cc, 0)
+            # ── D3. Direct conflict event signal ──
             if ce_count > 0:
                 count_signal = min(1.0, ce_count / 50.0)
                 fatality_signal = min(1.0, ce_fatal / 200.0)
@@ -2322,11 +2505,29 @@ def forecast_escalation(
             if risk < 0.05:
                 continue
 
-            trend_label = (
-                "escalating" if risk > 0.6
-                else "elevated" if risk > 0.4
-                else "moderate" if risk > 0.2
-                else "stable"
+            # "escalating" = trending toward or in active armed conflict.
+            # Requires combat evidence. A country can have very high
+            # geopolitical risk (Iran, North Korea) without "escalating" —
+            # that's "critical" or "elevated" risk, not an escalation.
+            has_combat_evidence = ce_count > 0 and ce_fatal > 0
+            if risk > 0.6 and has_combat_evidence:
+                trend_label = "escalating"
+            elif risk > 0.5 and has_combat_evidence:
+                trend_label = "elevated"
+            elif risk > 0.6:
+                trend_label = "critical"
+            elif risk > 0.4:
+                trend_label = "elevated"
+            elif risk > 0.2:
+                trend_label = "moderate"
+            else:
+                trend_label = "stable"
+
+            raw_cz = conflict_raw_intensity.get(cc, 0.0)
+            is_in_active_conflict = (
+                has_combat_evidence
+                or (cc in conflict_primary and cz_intensity >= 0.6)
+                or (cc in conflict_peripheral and raw_cz >= 0.4)
             )
 
             forecasts.append({
@@ -2336,7 +2537,7 @@ def forecast_escalation(
                 "trend": trend_label,
                 "event_count": g_total,
                 "news_count": n_total,
-                "has_active_conflict": cc in conflict_countries,
+                "has_active_conflict": is_in_active_conflict,
                 "conflict_event_count": ce_count,
                 "fatalities": ce_fatal,
                 "factors": {
