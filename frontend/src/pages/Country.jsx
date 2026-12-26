@@ -275,14 +275,12 @@ export default function CountryPage() {
             const factors = [
               { key: 'Country Risk Profile', val: f.profile_risk || 0, desc: 'Composite of conflict, political, unrest, economic, and cyber risk scores' },
               { key: 'Conflict Events', val: f.conflict_events || 0, desc: 'ACLED armed conflict events normalised against baseline' },
-              { key: 'News Sentiment', val: f.news_signal || 0, desc: 'Negative media coverage and conflict-related reporting from 50+ RSS feeds' },
-              { key: 'Event Intelligence', val: f.gdelt_signal || 0, desc: 'Conflict event ratio and cooperation/hostility index' },
+              { key: 'Event Intelligence', val: f.gdelt_signal || 0, desc: 'GDELT conflict event ratio and cooperation/hostility Goldstein index' },
               { key: 'Active Conflict Zone', val: f.conflict_zone || 0, desc: 'Presence and intensity of tracked armed conflicts' },
               { key: 'Sanctions Pressure', val: f.sanctions_pressure || 0, desc: 'Volume of active sanctions indicating international isolation' },
               { key: 'Event Volume Spike', val: f.volume_spike || 0, desc: 'Recent surge in event reporting vs baseline frequency' },
               { key: 'Economic Stress', val: f.economic_stress || 0, desc: 'Composite of inflation, debt/GDP, unemployment, and GDP contraction' },
               { key: 'Dependency Risk', val: f.dependency_risk || 0, desc: 'Energy and trade concentration exposure to volatile partners' },
-              { key: 'Pressure Signals', val: f.pressure_signal || 0, desc: 'Diversity and intensity of migration, fiscal, conflict, and sentiment pressures' },
               { key: 'Market Volatility', val: f.market_volatility || 0, desc: 'Stock market volatility and decline trends signalling instability' },
               { key: 'Policy Activity', val: f.policy_activity || 0, desc: 'Ratio of coercive policy actions (sanctions, export controls, travel bans)' },
             ]
@@ -325,14 +323,10 @@ export default function CountryPage() {
                   <div style={{ fontSize: '11px', color: '#4a5568', marginBottom: '12px', lineHeight: '1.5',
                     padding: '8px 12px', background: '#f8f9fa', borderLeft: `3px solid ${trendColors[escalation.trend] || '#38a169'}`, borderRadius: '0 4px 4px 0',
                   }}>
-                    {riskPct >= 60 ? `${country.name} shows significant escalation indicators across multiple data sources. ${escalation.has_active_conflict ? 'Active conflict zones are present. ' : ''}Multiple signals suggest active or imminent instability requiring close monitoring.`
-                     : riskPct >= 40 ? `${country.name} is in an elevated risk state. ${escalation.has_active_conflict ? 'Active conflict zones contribute to risk. ' : ''}Several indicators across news, events, and risk profiles warrant close monitoring.`
+                    {riskPct >= 60 ? `${country.name} shows significant escalation indicators across multiple structured data sources. ${escalation.has_active_conflict ? 'Active conflict zones are present. ' : ''}Multiple signals suggest active or imminent instability requiring close monitoring.`
+                     : riskPct >= 40 ? `${country.name} is in an elevated risk state. ${escalation.has_active_conflict ? 'Active conflict zones contribute to risk. ' : ''}Several structured indicators across events, economics, and governance warrant close monitoring.`
                      : riskPct >= 20 ? `${country.name} shows moderate risk levels. While some indicators are slightly elevated, the overall situation remains relatively contained across data sources.`
-                     : `${country.name} presents a stable risk profile. Current indicators across news sentiment, event data, and risk assessments do not suggest imminent escalation.`}
-                    {f.avg_news_sentiment != null && (
-                      <span> News sentiment: <strong style={{ fontFamily: 'monospace' }}>{f.avg_news_sentiment > 0 ? '+' : ''}{f.avg_news_sentiment.toFixed(2)}</strong>
-                        {f.avg_news_sentiment < -0.3 ? ' (strongly negative)' : f.avg_news_sentiment < -0.1 ? ' (negative)' : f.avg_news_sentiment < 0.1 ? ' (neutral)' : ' (positive)'}.</span>
-                    )}
+                     : `${country.name} presents a stable risk profile. Current indicators across event data, governance scores, and risk assessments do not suggest imminent escalation.`}
                     {f.avg_goldstein != null && (
                       <span> Event tone: <strong style={{ fontFamily: 'monospace' }}>{f.avg_goldstein.toFixed(1)}</strong>
                         {f.avg_goldstein < -2 ? ' (hostile)' : f.avg_goldstein < 0 ? ' (tense)' : f.avg_goldstein < 2 ? ' (neutral)' : ' (cooperative)'}.</span>
@@ -364,14 +358,10 @@ export default function CountryPage() {
                       <div style={{ fontSize: '8px', color: '#718096', textTransform: 'uppercase' }}>Events Monitored</div>
                     </div>
                     <div style={{ textAlign: 'center', flex: 1 }}>
-                      <div style={{ fontFamily: 'monospace', fontSize: '14px', fontWeight: '700', color: '#1a202c' }}>{escalation.news_count || 0}</div>
-                      <div style={{ fontSize: '8px', color: '#718096', textTransform: 'uppercase' }}>News Articles</div>
-                    </div>
-                    <div style={{ textAlign: 'center', flex: 1 }}>
                       <div style={{ fontFamily: 'monospace', fontSize: '14px', fontWeight: '700',
                         color: (f.gdelt_conflict_ratio || 0) > 0.4 ? '#e53e3e' : '#1a202c',
                       }}>{((f.gdelt_conflict_ratio || 0) * 100).toFixed(0)}%</div>
-                      <div style={{ fontSize: '8px', color: '#718096', textTransform: 'uppercase' }}>Conflict Events</div>
+                      <div style={{ fontSize: '8px', color: '#718096', textTransform: 'uppercase' }}>Conflict Ratio</div>
                     </div>
                     <div style={{ textAlign: 'center', flex: 1 }}>
                       <div style={{ fontFamily: 'monospace', fontSize: '14px', fontWeight: '700',

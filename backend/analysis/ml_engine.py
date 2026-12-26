@@ -1925,8 +1925,6 @@ def forecast_escalation(
                     profile_risk = min(or_val / 100.0, 1.0) if or_val > 1 else or_val
                     ce = _feat(cc, "conflict_event_count")
                     conflict_events = min(ce / 50.0, 1.0)
-                    avg_sent = _feat(cc, "avg_sentiment")
-                    news_signal = max(-avg_sent, 0.0)
                     gdelt_signal = _feat(cc, "gdelt_conflict_ratio")
                     cz_prim = _feat(cc, "is_primary_conflict_zone")
                     cz_int = _feat(cc, "conflict_zone_intensity")
@@ -1938,7 +1936,6 @@ def forecast_escalation(
                     ed = _feat(cc, "energy_dependency")
                     td = _feat(cc, "trade_dependency")
                     dependency_risk = min((ed + td) / 100.0, 1.0)
-                    pressure_signal = _feat(cc, "high_risk_pressure_ratio")
                     mv = _feat(cc, "market_volatility")
                     market_vol = min(mv / 5.0, 1.0)
                     policy_activity = _feat(cc, "coercive_policy_ratio")
@@ -1953,28 +1950,25 @@ def forecast_escalation(
                         "risk_score": round(risk, 3),
                         "trend": row.get("trend", "moderate"),
                         "event_count": int(_feat(cc, "gdelt_event_volume")),
-                        "news_count": int(_feat(cc, "article_count")),
+                        "news_count": 0,
                         "has_active_conflict": bool(row.get("has_active_conflict", False)),
                         "conflict_event_count": int(_feat(cc, "conflict_event_count")),
                         "fatalities": int(_feat(cc, "conflict_fatalities")),
                         "factors": {
                             "profile_risk": round(profile_risk, 3),
                             "conflict_events": round(conflict_events, 3),
-                            "news_signal": round(news_signal, 3),
                             "gdelt_signal": round(gdelt_signal, 3),
                             "conflict_zone": round(conflict_zone, 3),
                             "sanctions_pressure": round(sanctions_pressure, 3),
                             "volume_spike": round(volume_spike, 3),
                             "economic_stress": round(econ_stress, 3),
                             "dependency_risk": round(dependency_risk, 3),
-                            "pressure_signal": round(pressure_signal, 3),
                             "market_volatility": round(market_vol, 3),
                             "policy_activity": round(policy_activity, 3),
                             "conflict_risk": round(float(row.get("conflict_risk", 0)), 3),
                             "political_instability": round(float(row.get("political_instability", 0)), 3),
                             "cyber_threat": round(float(row.get("cyber_threat", 0)), 3),
                             "confidence": round(float(row.get("confidence", 0)), 3),
-                            "avg_news_sentiment": round(avg_sent, 3),
                             "avg_goldstein": round(avg_gold, 2),
                             "gdelt_conflict_ratio": round(gdelt_signal, 3),
                         },
@@ -2016,7 +2010,6 @@ def _forecast_escalation_heuristic(
     Used when ML models haven't been trained yet.
     """
     from backend.models.events import GeopoliticalEvent
-    from backend.models.news import NewsArticle
     from backend.models.countries import CountryProfile, Country
     from sqlalchemy import text
 
@@ -2069,60 +2062,7 @@ def _forecast_escalation_heuristic(
                 "goldstein_count": int(r[4]), "recent_count": int(r[5]),
             }
 
-        # ── 3. News articles aggregated by country (SQL) ──
-        NEWS_CONFLICT_TYPES = {"conflict", "terrorism", "protest", "cyber_attack"}
-        news_agg: dict[str, dict] = {}
-        rows = db.execute(text("""
-            SELECT
-                cc.code AS country_code,
-                COUNT(*) AS total,
-                AVG(na.sentiment_score) AS avg_sentiment,
-                SUM(CASE WHEN na.sentiment_score IS NOT NULL THEN 1 ELSE 0 END) AS sentiment_count,
-                SUM(CASE WHEN na.event_type IN ('conflict','terrorism','protest','cyber_attack') THEN 1 ELSE 0 END) AS conflict_count
-            FROM news_articles na,
-                 LATERAL json_array_elements_text(na.country_codes) AS cc(code)
-            WHERE na.published_at >= :start
-              AND na.country_codes IS NOT NULL
-              AND json_typeof(na.country_codes) = 'array'
-              AND cc.code IS NOT NULL
-              AND LENGTH(cc.code) = 3
-            GROUP BY cc.code
-        """), {"start": lookback_start}).fetchall()
-        for r in rows:
-            news_agg[r[0]] = {
-                "total": int(r[1]),
-                "avg_sentiment": float(r[2]) if r[2] is not None else 0.0,
-                "sentiment_count": int(r[3]), "conflict_count": int(r[4]),
-            }
-
-        # Pressure tags — load only articles that have them
-        pressure_by_country: dict[str, dict] = {}
-        pressure_rows = db.execute(text("""
-            SELECT na.country_codes, na.pressure_tags
-            FROM news_articles na
-            WHERE na.published_at >= :start
-              AND na.pressure_tags IS NOT NULL
-              AND na.pressure_tags::text != '[]'
-              AND na.pressure_tags::text != 'null'
-        """), {"start": lookback_start}).fetchall()
-        for row in pressure_rows:
-            cc_list = row[0] or []
-            cc_p = None
-            for cc_code in cc_list:
-                if cc_code and len(cc_code) == 3:
-                    cc_p = cc_code
-                    break
-            if not cc_p:
-                continue
-            for pt in (row[1] or []):
-                tag = pt.get("tag") if isinstance(pt, dict) else None
-                if not tag:
-                    continue
-                if cc_p not in pressure_by_country:
-                    pressure_by_country[cc_p] = {}
-                pressure_by_country[cc_p][tag] = pressure_by_country[cc_p].get(tag, 0) + 1
-
-        # ── 4. Active conflict zones ──
+        # ── 3. Active conflict zones ──
         # Only the primary_country of active combat zones is flagged as
         # having an active conflict. Peripheral countries_involved get a
         # reduced signal. Territorial/maritime disputes and cyber ops are
@@ -2307,7 +2247,6 @@ def _forecast_escalation_heuristic(
         all_codes = (
             set(profiles.keys())
             | set(gdelt_agg.keys())
-            | set(news_agg.keys())
             | conflict_primary
             | conflict_peripheral
         )
@@ -2318,11 +2257,9 @@ def _forecast_escalation_heuristic(
 
             profile = profiles.get(cc)
             ga = gdelt_agg.get(cc)
-            na = news_agg.get(cc)
             g_total = ga["total"] if ga else 0
-            n_total = na["total"] if na else 0
 
-            if not profile and g_total < 3 and n_total < 2:
+            if not profile and g_total < 3:
                 continue
 
             # ── A. Profile risk (0-1) ──
@@ -2346,24 +2283,7 @@ def _forecast_escalation_heuristic(
                 gdelt_conflict_ratio = 0.0
                 avg_goldstein = 0.0
 
-            # ── C. News sentiment signal (0-1) ──
-            if na and n_total >= 3:
-                avg_news_sentiment = na["avg_sentiment"]
-                news_sentiment_risk = max(0.0, min(1.0, (0.0 - avg_news_sentiment) / 1.0))
-                news_conflict_ratio = na["conflict_count"] / n_total
-                news_signal = 0.6 * news_sentiment_risk + 0.4 * news_conflict_ratio
-                if n_total < 10:
-                    news_signal *= n_total / 10.0
-            elif na:
-                avg_news_sentiment = na["avg_sentiment"]
-                news_conflict_ratio = 0.0
-                news_signal = 0.0
-            else:
-                news_signal = 0.0
-                avg_news_sentiment = 0.0
-                news_conflict_ratio = 0.0
-
-            # ── D. Ground-truth conflict events (must come first) ──
+            # ── C. Ground-truth conflict events ──
             ce_count = conflict_event_counts.get(cc, 0)
             ce_fatal = conflict_fatalities.get(cc, 0)
 
@@ -2453,48 +2373,27 @@ def _forecast_escalation_heuristic(
             if profile_risk < 0.35:
                 dependency_signal *= (profile_risk / 0.35)
 
-            # ── I. Pressure diversity signal (0-1) ──
-            # Intensity-weighted: what fraction of articles carry high-risk
-            # pressure tags matters more than raw category count.
-            cc_pressures = pressure_by_country.get(cc, {})
-            HIGH_RISK_PRESSURES = {"conflict", "political_instability", "migration",
-                                    "fiscal", "public_sentiment"}
-            pressure_total = sum(cc_pressures.values())
-            high_risk_pressure_count = sum(
-                v for k, v in cc_pressures.items() if k in HIGH_RISK_PRESSURES
-            )
-            if pressure_total > 0:
-                article_scale = 1 + 2 * math.log1p(n_total)
-                pressure_diversity = min(1.0, len(cc_pressures) / article_scale)
-                pressure_intensity = min(1.0, high_risk_pressure_count / max(n_total, 1))
-                pressure_signal = 0.3 * pressure_diversity + 0.7 * pressure_intensity
-                if n_total < 10:
-                    pressure_signal *= n_total / 10.0
-            else:
-                pressure_signal = 0.0
-
-            # ── J. Market volatility signal (0-1) ──
+            # ── I. Market volatility signal (0-1) ──
             market_signal = market_volatility.get(cc, 0.0)
 
-            # ── K. Policy activity signal (0-1) ──
+            # ── J. Policy activity signal (0-1) ──
             policy_signal = policy_intensity.get(cc, 0.0)
 
             # ── Composite risk score ──
             # Anchored to the overview's overall_risk (profile_risk).
             # Dynamic signals compute a delta that pushes risk up or down,
             # capped at ±25pp to stay consistent with the overview.
+            # All signals are structured data — no NLP inputs.
             dynamic_sum = (
-                0.25 * conflict_event_signal
-                + 0.15 * news_signal
-                + 0.10 * conflict_zone_signal
-                + 0.08 * gdelt_signal
-                + 0.08 * economic_stress
-                + 0.07 * pressure_signal
-                + 0.07 * market_signal
-                + 0.06 * policy_signal
-                + 0.05 * sanctions_signal
+                0.30 * conflict_event_signal
+                + 0.15 * conflict_zone_signal
+                + 0.12 * gdelt_signal
+                + 0.12 * economic_stress
+                + 0.10 * market_signal
+                + 0.07 * policy_signal
+                + 0.06 * sanctions_signal
                 + 0.05 * volume_spike
-                + 0.04 * dependency_signal
+                + 0.03 * dependency_signal
             )
             delta = (dynamic_sum - 0.20) * 0.50
             if ce_fatal >= 20 and delta < 0:
@@ -2536,27 +2435,23 @@ def _forecast_escalation_heuristic(
                 "risk_score": risk,
                 "trend": trend_label,
                 "event_count": g_total,
-                "news_count": n_total,
+                "news_count": 0,
                 "has_active_conflict": is_in_active_conflict,
                 "conflict_event_count": ce_count,
                 "fatalities": ce_fatal,
                 "factors": {
                     "profile_risk": round(profile_risk, 3),
                     "conflict_events": round(conflict_event_signal, 3),
-                    "news_signal": round(news_signal, 3),
                     "gdelt_signal": round(gdelt_signal, 3),
                     "conflict_zone": round(conflict_zone_signal, 3),
                     "sanctions_pressure": round(sanctions_signal, 3),
                     "volume_spike": round(volume_spike, 3),
                     "economic_stress": round(economic_stress, 3),
                     "dependency_risk": round(dependency_signal, 3),
-                    "pressure_signal": round(pressure_signal, 3),
                     "market_volatility": round(market_signal, 3),
                     "policy_activity": round(policy_signal, 3),
-                    "avg_news_sentiment": round(avg_news_sentiment, 3),
                     "avg_goldstein": round(avg_goldstein, 2),
                     "gdelt_conflict_ratio": round(gdelt_conflict_ratio, 3),
-                    "news_conflict_ratio": round(news_conflict_ratio, 3),
                 },
                 "economic_detail": {
                     "inflation": round(inflation, 1) if inflation is not None else None,
@@ -2569,11 +2464,6 @@ def _forecast_escalation_heuristic(
                     "energy_dependency_pct": round(energy_signal * 100, 1),
                     "trade_exposure": round(trade_signal * 100, 1),
                 },
-                "pressure_detail": {
-                    k: v for k, v in sorted(
-                        cc_pressures.items(), key=lambda x: x[1], reverse=True
-                    )
-                } if cc_pressures else {},
             })
 
         forecasts.sort(key=lambda f: f["risk_score"], reverse=True)

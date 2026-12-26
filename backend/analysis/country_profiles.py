@@ -229,34 +229,33 @@ def rebuild_country_profiles():
                     conflict_zone_map[cc].append(zone)
 
         # ---------------------------------------------------------------
-        # 7. News sentiment & event types per country
+        # 7. ACLED conflict events by country (structured: battles,
+        #    protests, riots, violence against civilians)
         # ---------------------------------------------------------------
-        news_map = defaultdict(lambda: {
-            "count": 0, "avg_sent": 0, "neg_count": 0,
-            "conflict_count": 0, "cyber_count": 0,
-            "unrest_count": 0, "political_count": 0,
-            "max_severity": 0,
+        d90 = now - timedelta(days=90)
+        acled_map = defaultdict(lambda: {
+            "battles": 0, "riots": 0, "protests": 0,
+            "violence_against_civilians": 0, "explosions": 0, "total": 0,
         })
         for row in _safe_query(db, """
-            SELECT primary_country,
-                   COUNT(*) as cnt,
-                   AVG(sentiment_score) as avg_sent,
-                   COUNT(CASE WHEN sentiment_score < -0.3 THEN 1 END) as neg,
-                   COUNT(CASE WHEN event_type = 'conflict' THEN 1 END) as conflict_n,
-                   COUNT(CASE WHEN event_type IN ('cyber_attack','cyber') THEN 1 END) as cyber_n,
-                   COUNT(CASE WHEN event_type IN ('protest','unrest') THEN 1 END) as unrest_n,
-                   COUNT(CASE WHEN event_type IN ('policy','election','diplomatic') THEN 1 END) as political_n,
-                   MAX(severity) as max_sev
-            FROM news_articles
-            WHERE published_at >= :d30 AND primary_country IS NOT NULL AND processed = true
-            GROUP BY primary_country
-        """, {"d30": d30}):
-            news_map[row[0]] = {
-                "count": row[1], "avg_sent": row[2] or 0, "neg_count": row[3],
-                "conflict_count": row[4], "cyber_count": row[5],
-                "unrest_count": row[6], "political_count": row[7],
-                "max_severity": row[8] or 0,
-            }
+            SELECT country_code, event_type, COUNT(*) as cnt
+            FROM conflict_events
+            WHERE event_date >= :d90 AND country_code IS NOT NULL
+            GROUP BY country_code, event_type
+        """, {"d90": d90}):
+            cc_ev, etype, cnt = row[0], (row[1] or "").lower(), int(row[2])
+            entry = acled_map[cc_ev]
+            entry["total"] += cnt
+            if "battle" in etype:
+                entry["battles"] += cnt
+            elif "riot" in etype:
+                entry["riots"] += cnt
+            elif "protest" in etype:
+                entry["protests"] += cnt
+            elif "violence" in etype:
+                entry["violence_against_civilians"] += cnt
+            elif "explosion" in etype or "remote" in etype:
+                entry["explosions"] += cnt
 
         # ---------------------------------------------------------------
         # Build profiles for ALL seeded countries
@@ -266,16 +265,13 @@ def rebuild_country_profiles():
             g = gdelt_map.get(country_code, {})
             e = econ_map.get(country_code, {})
             m = market_map.get(country_code, {})
-            n = news_map.get(country_code, news_map.default_factory())
+            acled = acled_map.get(country_code, acled_map.default_factory())
             zones = conflict_zone_map.get(country_code, [])
             apt_groups = cyber_attr_map.get(country_code, [])
             sanction_count = sanctions_map.get(country_code, 0)
             threat_count = cyber_threat_map.get(country_code, 0)
 
-            # Data-availability baseline: countries with data but benign
-            # indicators should score higher than countries with zero data.
             has_econ = bool(e)
-            has_news = n["count"] > 0
             has_gdelt = bool(g)
 
             # === CONFLICT RISK (0-100) ===
@@ -309,14 +305,14 @@ def rebuild_country_profiles():
             if gdelt_conflicts > 0:
                 conflict_risk += min(10, gdelt_conflicts * 0.5)
 
-            # News conflict articles (volume-normalized)
-            n_total = max(n["count"], 1)
-            if n["conflict_count"] > 0:
-                conflict_rate = n["conflict_count"] / n_total
-                if conflict_rate > 0.15:
-                    conflict_risk += 10
-                else:
-                    conflict_risk += min(8, conflict_rate * 50)
+            # ACLED battle / explosion events (structured)
+            acled_conflict = acled["battles"] + acled["explosions"]
+            if acled_conflict > 20:
+                conflict_risk += 15
+            elif acled_conflict > 5:
+                conflict_risk += 10
+            elif acled_conflict > 0:
+                conflict_risk += min(8, acled_conflict)
 
             conflict_risk = min(100, conflict_risk)
 
@@ -344,14 +340,6 @@ def rebuild_country_profiles():
                 cyber_risk += 20
             elif threat_count > 0:
                 cyber_risk += min(15, threat_count * 2)
-
-            # News cyber articles (volume-normalized)
-            if n["cyber_count"] > 0:
-                cyber_rate = n["cyber_count"] / n_total
-                if cyber_rate > 0.10:
-                    cyber_risk += 15
-                else:
-                    cyber_risk += min(12, cyber_rate * 100)
 
             # State-sponsored motivation bumps
             espionage_groups = [a for a in apt_groups if a.get("motivation") in ("espionage", "sabotage")]
@@ -418,20 +406,20 @@ def rebuild_country_profiles():
             # === POLITICAL RISK (0-100) ===
             political_risk = 0.0
 
-            if has_news:
-                political_risk += 2  # baseline: country in the news cycle
+            # WGI Political Stability (-2.5 to +2.5 → risk contribution)
+            pv = e.get("GOV_WGI_PV.EST")
+            if pv is not None:
+                political_risk += max(0.0, (1.0 - (pv + 2.5) / 5.0)) * 35
 
-            # News sentiment (negative media = political instability signal)
-            if n["count"] > 0:
-                neg_ratio = n["neg_count"] / max(n["count"], 1)
-                if neg_ratio > 0.6:
-                    political_risk += 25
-                elif neg_ratio > 0.3:
-                    political_risk += 15
-                if n["avg_sent"] < -0.5:
-                    political_risk += 15
-                elif n["avg_sent"] < -0.2:
-                    political_risk += 8
+            # WGI Voice & Accountability
+            va = e.get("GOV_WGI_VA.EST")
+            if va is not None:
+                political_risk += max(0.0, (1.0 - (va + 2.5) / 5.0)) * 15
+
+            # WGI Regulatory Quality
+            rq = e.get("GOV_WGI_RQ.EST")
+            if rq is not None:
+                political_risk += max(0.0, (1.0 - (rq + 2.5) / 5.0)) * 10
 
             # Sanctions programs = political isolation
             if sanction_count > 200:
@@ -441,15 +429,7 @@ def rebuild_country_profiles():
             elif sanction_count > 0:
                 political_risk += 5
 
-            # Political-category news (volume-normalized)
-            if n["political_count"] > 0:
-                political_rate = n["political_count"] / n_total
-                if political_rate > 0.15:
-                    political_risk += 10
-                else:
-                    political_risk += min(8, political_rate * 50)
-
-            # Event tone signal
+            # GDELT event tone (structured, from GDELT API)
             tone = g.get("tone_7d")
             if tone is not None and tone < -3:
                 political_risk += 15
@@ -473,15 +453,23 @@ def rebuild_country_profiles():
                     elif z["displaced"] > 100000:
                         civil_unrest += 10
 
-            # News protest / unrest articles (volume-normalized)
-            if n["unrest_count"] > 0:
-                unrest_rate = n["unrest_count"] / n_total
-                if unrest_rate > 0.10:
-                    civil_unrest += 20
-                else:
-                    civil_unrest += min(15, unrest_rate * 150)
+            # ACLED protest / riot events (structured)
+            acled_unrest = acled["protests"] + acled["riots"]
+            if acled_unrest > 10:
+                civil_unrest += 25
+            elif acled_unrest > 5:
+                civil_unrest += 15
+            elif acled_unrest > 0:
+                civil_unrest += acled_unrest * 3
+
+            # ACLED violence against civilians
+            if acled["violence_against_civilians"] > 10:
+                civil_unrest += 15
+            elif acled["violence_against_civilians"] > 0:
+                civil_unrest += min(10, acled["violence_against_civilians"] * 2)
 
             # GDELT proxy
+            gdelt_conflicts = g.get("conflicts", 0)
             if gdelt_conflicts > 5:
                 civil_unrest += 10
 
@@ -525,8 +513,8 @@ def rebuild_country_profiles():
                 parts.append("Economic stress: " + ", ".join(econ_detail) if econ_detail else "Economic stress signals")
 
             if political_risk >= 40:
-                if n["count"] > 0 and n["avg_sent"] < -0.3:
-                    parts.append(f"Negative media sentiment ({n['avg_sent']:.2f} avg)")
+                if pv is not None and pv < -1.0:
+                    parts.append(f"Low political stability (WGI {pv:.2f})")
                 elif sanction_count > 100:
                     parts.append(f"Politically isolated ({sanction_count} sanctions)")
 

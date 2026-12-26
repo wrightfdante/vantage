@@ -2,7 +2,7 @@
 
 I got tired of flipping between 30 tabs to keep track of what's going on in the world. GDELT, CISA, abuse.ch, OFAC, Al Jazeera, SCMP, 90+ RSS feeds, commodity prices, conflict trackers -- all free, all updating constantly, none of them talking to each other.
 
-So I built this. It pulls everything into one place, runs NLP and ML over it, and surfaces the connections: which bilateral relationships are deteriorating, where cyber campaigns correlate with geopolitical tensions, which economies are under compound stress, what narratives are converging across sources.
+So I built this. It pulls everything into one place, scores countries against structured indicators, and surfaces the connections: which bilateral relationships are deteriorating, where cyber campaigns correlate with geopolitical tensions, which economies are under compound stress, what narratives are converging across sources.
 
 It's a personal intelligence dashboard. Not a product, not a startup -- just a tool I wanted that didn't exist at a price I'd pay.
 
@@ -10,19 +10,19 @@ It's a personal intelligence dashboard. Not a product, not a startup -- just a t
 
 ## What it actually does
 
-Vantage is an automated open-source intelligence platform. It continuously ingests public data from 90+ news feeds, structured conflict databases, sanctions lists, economic indicators, cyber threat feeds, and market data. It then runs NLP and machine learning over all of it to extract entities, detect patterns, and surface cross-domain connections that you'd otherwise need an analyst team to find.
+Vantage is an automated open-source intelligence platform. It continuously ingests public data from 90+ news feeds, structured conflict databases, sanctions lists, economic indicators, governance metrics, cyber threat feeds, and market data. Quantitative risk scoring is driven entirely by structured data sources (ACLED, GDELT, World Bank, WGI, OFAC, market data). NLP and machine learning are used separately for intelligence display: entity extraction, narrative clustering, trending topics, and cross-domain correlation -- not for the numbers that drive risk scores.
 
-The key idea: interesting things happen at the intersections. A sanctions announcement from OFAC, a troop movement flagged by ACLED, a commodity price spike on Yahoo Finance, and a cluster of negative-sentiment articles from Middle Eastern press -- individually they're noise, together they're a signal. Vantage tries to find those signals automatically.
+The key idea: interesting things happen at the intersections. A sanctions announcement from OFAC, a troop movement flagged by ACLED, a commodity price spike on Yahoo Finance, and a governance deficit tracked by the World Bank -- individually they're noise, together they're a signal. Vantage tries to find those signals automatically.
 
-### NLP pipeline
+### NLP pipeline (intelligence display only)
 
-Every ingested article goes through a multi-stage NLP pipeline:
+Every ingested article goes through a multi-stage NLP pipeline. These outputs feed the intelligence display (entity graphs, narrative clusters, trending topics, cross-domain correlations) but are **not** used in quantitative risk scoring or escalation forecasting.
 
 1. **Named Entity Recognition** -- spaCy (`en_core_web_sm`) extracts people, organisations, and locations from article text. These become the nodes in the platform's knowledge graph.
 
-2. **Event classification** -- keyword-based classifier assigns each article an event type (conflict, cooperation, cyber_attack, election, terrorism, economic_crisis, diplomatic, protest, natural_disaster, policy). This drives downstream analysis like escalation detection.
+2. **Event classification** -- keyword-based classifier assigns each article an event type (conflict, cooperation, cyber_attack, election, terrorism, economic_crisis, diplomatic, protest, natural_disaster, policy). Used for intelligence display and correlation analysis.
 
-3. **Sentiment scoring** -- DistilBERT (`distilbert-base-uncased-finetuned-sst-2-english`) produces a sentiment score (-1 to +1) and magnitude (0 to 1) for each article. Sentiment is tracked over time per country and per bilateral relationship.
+3. **Sentiment scoring** -- DistilBERT (`distilbert-base-uncased-finetuned-sst-2-english`) produces a sentiment score (-1 to +1) and magnitude (0 to 1) for each article. Used for bilateral tension context and sentiment divergence detection.
 
 4. **Semantic embeddings** -- sentence-transformers (`all-MiniLM-L6-v2`) generates 384-dimensional embeddings for articles and entities. These power similarity search, narrative clustering, and entity resolution.
 
@@ -30,7 +30,23 @@ Every ingested article goes through a multi-stage NLP pipeline:
 
 6. **Narrative clustering** -- TF-IDF + agglomerative clustering groups the last 24 hours of articles into topic clusters. Shows you which stories are converging across sources and regions.
 
-### Machine learning
+### Scoring methodology
+
+Country risk scoring follows the [INFORM Risk Index](https://drmkc.jrc.ec.europa.eu/inform-index) approach: 70/30 structural vs event-based weighting, with a coping capacity dampener. All quantitative scoring inputs are structured data -- no NLP sentiment or article counts feed into risk numbers.
+
+**Country risk profiles** (updated hourly) score five dimensions:
+
+- **Conflict risk** -- conflict zone status/intensity/fatalities (from conflict tracker), GDELT Goldstein scale, ACLED battle/explosion events
+- **Political risk** -- WGI Political Stability, Voice & Accountability, Regulatory Quality (World Bank Worldwide Governance Indicators), sanctions programs, GDELT event tone
+- **Civil unrest** -- ACLED protest/riot events, violence against civilians, conflict zone displacement, GDELT conflict proxy
+- **Economic risk** -- GDP growth, debt/GDP, inflation, unemployment (World Bank), market volatility/drawdown, sanctions pressure
+- **Cyber risk** -- attributed APT groups, cyber threat indicators, state-sponsored activity
+
+A **coping capacity dampener** (GDP per capita, NATO/EU alliance membership, WGI governance scores, economic stability) reduces scores for countries with strong structural resilience. Sanctions use **program-level analysis** -- a country is only flagged as a sanctions target if >50% of a sanctions program's entries share that country code, preventing misattribution from entities based in third countries.
+
+**Escalation forecasting** uses 9 weighted structured signals: ACLED conflict events (0.30), conflict zones (0.15), GDELT events (0.12), economic stress (0.12), market volatility (0.10), policy activity (0.07), sanctions (0.06), volume spikes (0.05), and trade dependency (0.03).
+
+### Analysis engine
 
 The ML engine runs a 14-stage analysis cycle every 2 hours:
 
@@ -47,8 +63,6 @@ The ML engine runs a 14-stage analysis cycle every 2 hours:
 - **Cross-domain correlation** -- 13 correlation functions look for patterns across data types: conflict events coinciding with cyber campaigns, economic indicators tracking with conflict intensity, sanctions driving market moves, trade dependency chains creating cascade risk, and multi-country geopolitical cascades (48-hour cross-border event chains).
 
 - **Causal chain discovery** -- multi-hop interdependency tracing. Maps chains like sanctions -> oil supply disruption -> energy price spike -> GDP impact. These feed the network graph on the Intelligence page.
-
-- **Country risk profiles** -- aggregates everything into per-country risk scores: event counts, sentiment trends, economic indicators, conflict severity, cyber exposure, sanctions status. Updated hourly.
 
 - **Policy signal extraction** -- keyword-based classification of news into policy types (sanctions, trade, military, diplomatic). Tracks which governments are signalling what.
 
@@ -102,7 +116,7 @@ BBC, Al Jazeera, France24, DW, Global Times, SCMP, TASS, Anadolu Agency, Middle 
 - abuse.ch -- Feodo C2, URLhaus, MalwareBazaar
 - ransomware.live -- active ransomware group tracking
 - OFAC / EU / UN -- sanctions lists for 29,000+ entities
-- World Bank -- GDP, inflation, unemployment, debt-to-GDP (170+ countries)
+- World Bank -- GDP, inflation, unemployment, debt-to-GDP (170+ countries), Worldwide Governance Indicators (193 countries: political stability, rule of law, regulatory quality, government effectiveness, voice & accountability, control of corruption)
 - Yahoo Finance -- oil, gold, gas, copper, wheat, corn, currencies, VIX
 - ACLED / UCDP -- armed conflict events
 - ReliefWeb -- humanitarian reports

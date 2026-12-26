@@ -271,9 +271,9 @@ export default function AnalysisPage() {
   useEffect(() => { if (tab === 4 && !fcData && !fcLoading) runForecast() }, [tab])
 
   const FACTOR_TO_EVIDENCE = {
-    profile_risk: 'profile', conflict_events: 'conflict', news_signal: 'news',
+    profile_risk: 'profile', conflict_events: 'conflict',
     gdelt_signal: 'events', conflict_zone: 'conflict', sanctions_pressure: 'sanctions',
-    economic_stress: 'economic', dependency_risk: 'dependency', pressure_signal: 'news',
+    economic_stress: 'economic', dependency_risk: 'dependency',
     market_volatility: 'market', policy_activity: 'policy',
   }
   const fetchEvidence = useCallback((countryCode, factorKey) => {
@@ -2476,15 +2476,15 @@ export default function AnalysisPage() {
         const data = (fcData || []).filter(e => !fcSearchUpper || e.country_code?.includes(fcSearchUpper) || (e.country_name || '').toUpperCase().includes(fcSearchUpper))
         const sel = fcSelected
         const FACTOR_LABELS = {
-          profile_risk: 'Profile', conflict_events: 'Conflict Events', news_signal: 'News Sentiment',
+          profile_risk: 'Profile', conflict_events: 'Conflict Events',
           gdelt_signal: 'Event Intel', conflict_zone: 'War Zone', sanctions_pressure: 'Sanctions',
           volume_spike: 'Vol Spike', economic_stress: 'Economic', dependency_risk: 'Dependencies',
-          pressure_signal: 'Pressure', market_volatility: 'Markets', policy_activity: 'Policy',
+          market_volatility: 'Markets', policy_activity: 'Policy',
         }
         const FACTOR_COLORS = {
-          profile_risk: '#2c5282', conflict_events: '#9b2c2c', news_signal: '#6b46c1', gdelt_signal: '#975a16',
+          profile_risk: '#2c5282', conflict_events: '#9b2c2c', gdelt_signal: '#975a16',
           conflict_zone: '#c53030', sanctions_pressure: '#dd6b20', volume_spike: '#d69e2e',
-          economic_stress: '#e53e3e', dependency_risk: '#2c7a7b', pressure_signal: '#805ad5',
+          economic_stress: '#e53e3e', dependency_risk: '#2c7a7b',
           market_volatility: '#2b6cb0', policy_activity: '#553c9a',
         }
         const P_COLORS = { migration: '#6b46c1', fiscal: '#c53030', conflict: '#e53e3e', public_sentiment: '#dd6b20', trade: '#2c5282', political_instability: '#975a16', energy: '#d69e2e', food_security: '#38a169', health: '#319795', information: '#4a5568' }
@@ -2562,7 +2562,6 @@ export default function AnalysisPage() {
                 <select value={fcSort} onChange={e => setFcSort(e.target.value)}
                   style={{ padding: '4px 8px', fontSize: '11px', border: '1px solid #e2e8f0', borderRadius: '3px' }}>
                   <option value="risk_score">Risk Score</option>
-                  <option value="news_count">News Volume</option>
                   <option value="event_count">Event Volume</option>
                   <option value="country_name">Country Name</option>
                 </select>
@@ -2617,7 +2616,7 @@ export default function AnalysisPage() {
                   const color = riskColor(rPct)
                   const isSelected = sel?.country_code === e.country_code
                   const factors = [
-                    { key: 'profile_risk', color: '#2c5282' }, { key: 'news_signal', color: '#6b46c1' },
+                    { key: 'profile_risk', color: '#2c5282' }, { key: 'conflict_events', color: '#9b2c2c' },
                     { key: 'conflict_zone', color: '#c53030' }, { key: 'economic_stress', color: '#e53e3e' },
                     { key: 'sanctions_pressure', color: '#dd6b20' },
                   ]
@@ -2666,7 +2665,6 @@ export default function AnalysisPage() {
                         <div style={{ display: 'flex', gap: '12px', marginTop: '8px', fontSize: '10px', color: '#cbd5e0', flexWrap: 'wrap' }}>
                           <span style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: '600' }}>{sel.country_code}</span>
                           <span>{fmtNum(sel.event_count || 0)} events</span>
-                          <span>{fmtNum(sel.news_count || 0)} articles</span>
                           {(sel.fatalities || 0) > 0 && <span style={{ color: '#fc8181' }}>{fmtNum(sel.fatalities)} fatalities</span>}
                           {sel.has_active_conflict && <span style={{ background: '#c53030', padding: '1px 6px', borderRadius: '2px', fontSize: '8px', fontWeight: '700' }}>ACTIVE CONFLICT</span>}
                         </div>
@@ -2871,10 +2869,8 @@ export default function AnalysisPage() {
                       </div>
                       <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px' }}>
                         {[
-                          { label: 'News Sentiment', value: (sel.factors?.avg_news_sentiment || 0).toFixed(3), bad: (sel.factors?.avg_news_sentiment || 0) < -0.2 },
-                          { label: 'Stability', value: (sel.factors?.avg_goldstein || 0).toFixed(2), bad: (sel.factors?.avg_goldstein || 0) < -1 },
-                          { label: 'Event Conflict', value: `${((sel.factors?.gdelt_conflict_ratio || 0) * 100).toFixed(1)}%`, bad: (sel.factors?.gdelt_conflict_ratio || 0) > 0.1 },
-                          { label: 'News Conflict', value: `${((sel.factors?.news_conflict_ratio || 0) * 100).toFixed(1)}%`, bad: (sel.factors?.news_conflict_ratio || 0) > 0.5 },
+                          { label: 'Goldstein Scale', value: (sel.factors?.avg_goldstein || 0).toFixed(2), bad: (sel.factors?.avg_goldstein || 0) < -1 },
+                          { label: 'GDELT Conflict', value: `${((sel.factors?.gdelt_conflict_ratio || 0) * 100).toFixed(1)}%`, bad: (sel.factors?.gdelt_conflict_ratio || 0) > 0.1 },
                         ].map(row => (
                           <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', padding: '3px 8px', background: row.bad ? '#fff5f5' : 'transparent', borderRadius: '2px' }}>
                             <span style={{ color: '#718096' }}>{row.label}</span>
