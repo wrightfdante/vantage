@@ -19,7 +19,7 @@ from sklearn.cluster import AgglomerativeClustering
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sqlalchemy.orm import Session
 
-from sqlalchemy import func as sa_func
+from sqlalchemy import func as sa_func, text as sa_text
 
 from backend.database import SessionLocal
 from backend.models.entities import Entity
@@ -1156,6 +1156,61 @@ _ENTITY_TYPE_OVERRIDES: dict[str, str] = {
     "kremlin": "ORG", "pentagon": "ORG", "white house": "ORG",
 }
 
+_sanctioned_countries_cache: set[str] | None = None
+_sanctioned_cache_ts: float = 0
+
+_DIRECTIONAL_EVENT_TYPES = frozenset({
+    "sanctions", "policy", "diplomatic", "cyber_attack", "terrorism",
+})
+
+
+def _get_sanctioned_countries(db: Session) -> set[str]:
+    """Return countries that are actual sanctions targets (not just countries
+    where sanctioned individuals live). Uses program-level analysis: a country
+    is a target if >50% of a program's entries share that country_code."""
+    global _sanctioned_countries_cache, _sanctioned_cache_ts
+    import time
+    if _sanctioned_countries_cache is not None and time.time() - _sanctioned_cache_ts < 3600:
+        return _sanctioned_countries_cache
+    try:
+        from collections import defaultdict
+        rows = db.execute(sa_text(
+            "SELECT program, country_code, COUNT(*) FROM sanction_entries "
+            "WHERE active = true AND program IS NOT NULL AND country_code IS NOT NULL "
+            "GROUP BY program, country_code"
+        )).fetchall()
+        prog_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        prog_totals: dict[str, int] = defaultdict(int)
+        for prog, cc, cnt in rows:
+            prog_counts[prog][cc] += cnt
+            prog_totals[prog] += cnt
+        targets: set[str] = set()
+        for prog, cc_counts in prog_counts.items():
+            total = prog_totals[prog]
+            if total < 5:
+                continue
+            for cc, cnt in cc_counts.items():
+                if cnt / total > 0.5:
+                    targets.add(cc)
+                    break
+        _sanctioned_countries_cache = targets
+        _sanctioned_cache_ts = time.time()
+    except Exception:
+        _sanctioned_countries_cache = set()
+    return _sanctioned_countries_cache
+
+
+def _find_target_country(country_codes: list[str], event_type: str, db: Session) -> str | None:
+    """For directional events with 2+ countries, identify the target (affected) country."""
+    if len(country_codes) < 2 or event_type not in _DIRECTIONAL_EVENT_TYPES:
+        return None
+    sanctioned = _get_sanctioned_countries(db)
+    sanctioned_in = [c for c in country_codes if c in sanctioned]
+    non_sanctioned = [c for c in country_codes if c not in sanctioned]
+    if sanctioned_in and non_sanctioned:
+        return sanctioned_in[0]
+    return None
+
 
 def _process_single_article(article: NewsArticle, nlp, db: Session) -> None:
     """Enrich a single article with NLP extractions."""
@@ -1223,6 +1278,7 @@ def _process_single_article(article: NewsArticle, nlp, db: Session) -> None:
     article.primary_country = country_codes[0] if country_codes else None
 
     # --- Shared embedding for all classification ---
+    # (event_type needed first for directional fix below)
     text_lower = combined_text.lower()
     try:
         embedder = _get_embedder()
@@ -1242,6 +1298,13 @@ def _process_single_article(article: NewsArticle, nlp, db: Session) -> None:
         if scores:
             evt = max(scores, key=scores.get)
     article.event_type = evt
+
+    # --- Directional primary_country: for sanctions/policy/attack articles,
+    # assign the target (affected) country as primary, not the issuer ---
+    if country_codes and evt:
+        target = _find_target_country(country_codes, evt, db)
+        if target:
+            article.primary_country = target
 
     # --- Sentiment ---
     sentiment, magnitude = _compute_sentiment(text_lower)

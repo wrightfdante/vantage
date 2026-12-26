@@ -34,6 +34,12 @@ TRACKED_INDICATORS = {
     "IC.BUS.EASE.XQ": "Ease of doing business index",
     "SE.ADT.LITR.ZS": "Literacy rate",
     "SP.POP.TOTL": "Population",
+    "GOV_WGI_GE.EST": "Government Effectiveness (WGI)",
+    "GOV_WGI_RQ.EST": "Regulatory Quality (WGI)",
+    "GOV_WGI_RL.EST": "Rule of Law (WGI)",
+    "GOV_WGI_VA.EST": "Voice and Accountability (WGI)",
+    "GOV_WGI_PV.EST": "Political Stability (WGI)",
+    "GOV_WGI_CC.EST": "Control of Corruption (WGI)",
 }
 
 

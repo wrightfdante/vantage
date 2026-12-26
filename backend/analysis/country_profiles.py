@@ -21,6 +21,65 @@ def _safe_query(db, sql, params=None):
         return []
 
 
+def _load_alliance_members(db) -> dict[str, set[str]]:
+    """Load alliance memberships from military_alliances table."""
+    try:
+        rows = db.execute(text(
+            "SELECT DISTINCT country_a, country_b, alliance_name "
+            "FROM military_alliances WHERE active = true"
+        )).fetchall()
+        members: dict[str, set[str]] = {}
+        for a, b, name in rows:
+            members.setdefault(name, set()).update([a, b])
+        return members
+    except Exception:
+        return {}
+
+
+def _compute_coping_capacity(country_code: str, econ: dict, alliances: dict[str, set[str]]) -> float:
+    """Structural coping capacity score (0-1). Higher = better ability to absorb shocks.
+    Based on INFORM Risk Index methodology: GDP, governance, alliance membership."""
+    components = []
+    weights = []
+
+    gdp = econ.get("NY.GDP.MKTP.CD")
+    pop = econ.get("SP.POP.TOTL")
+    if gdp and pop and pop > 0:
+        gdp_pc = gdp / pop
+        components.append(min(1.0, gdp_pc / 50000))
+        weights.append(0.30)
+
+    alliance_score = 0.0
+    for name in ("NATO", "European Union"):
+        if country_code in alliances.get(name, set()):
+            alliance_score += 0.5
+    components.append(min(1.0, alliance_score))
+    weights.append(0.25)
+
+    inflation = econ.get("FP.CPI.TOTL.ZG")
+    if inflation is not None:
+        components.append(max(0.0, min(1.0, 1.0 - abs(inflation) / 50)))
+        weights.append(0.15)
+
+    # WGI governance indicators (if ingested)
+    wgi_codes = ["GOV_WGI_GE.EST", "GOV_WGI_RL.EST", "GOV_WGI_CC.EST", "GOV_WGI_PV.EST"]
+    wgi_vals = [econ.get(c) for c in wgi_codes if econ.get(c) is not None]
+    if wgi_vals:
+        avg_wgi = sum(wgi_vals) / len(wgi_vals)
+        components.append(max(0.0, min(1.0, (avg_wgi + 2.5) / 5.0)))
+        weights.append(0.20)
+
+    debt = econ.get("GC.DOD.TOTL.GD.ZS")
+    if debt is not None:
+        components.append(max(0.0, min(1.0, 1.0 - debt / 150)))
+        weights.append(0.10)
+
+    if not components:
+        return 0.0
+    total_w = sum(weights)
+    return sum(c * w for c, w in zip(components, weights)) / total_w
+
+
 def rebuild_country_profiles():
     db: Session = SessionLocal()
 
@@ -30,6 +89,9 @@ def rebuild_country_profiles():
         d30 = now - timedelta(days=30)
 
         all_country_codes = {r[0] for r in db.execute(text("SELECT code FROM countries")).fetchall()}
+
+        # Alliance memberships for coping capacity
+        alliance_members = _load_alliance_members(db)
 
         # ---------------------------------------------------------------
         # 1. GDELT metrics
@@ -118,16 +180,30 @@ def rebuild_country_profiles():
             }
 
         # ---------------------------------------------------------------
-        # 5. Sanctions per country
+        # 5. Sanctions per country (program-aware: only count entries under
+        #    programs that target this specific country, not entries for
+        #    sanctioned individuals who happen to live there)
         # ---------------------------------------------------------------
         sanctions_map = defaultdict(int)
-        for row in _safe_query(db, """
-            SELECT country_code, COUNT(*) as cnt
+        sanction_rows = _safe_query(db, """
+            SELECT program, country_code, COUNT(*) as cnt
             FROM sanction_entries
-            WHERE active = true AND country_code IS NOT NULL
-            GROUP BY country_code
-        """):
-            sanctions_map[row[0]] = row[1]
+            WHERE active = true AND program IS NOT NULL AND country_code IS NOT NULL
+            GROUP BY program, country_code
+        """)
+        _prog_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        _prog_totals: dict[str, int] = defaultdict(int)
+        for prog, cc, cnt in sanction_rows:
+            _prog_counts[prog][cc] += cnt
+            _prog_totals[prog] += cnt
+        for prog, cc_counts in _prog_counts.items():
+            total = _prog_totals[prog]
+            if total < 5:
+                continue
+            for cc, cnt in cc_counts.items():
+                if cnt / total > 0.5:
+                    sanctions_map[cc] += total
+                    break
 
         # ---------------------------------------------------------------
         # 6. Conflict zones
@@ -233,11 +309,14 @@ def rebuild_country_profiles():
             if gdelt_conflicts > 0:
                 conflict_risk += min(10, gdelt_conflicts * 0.5)
 
-            # News conflict articles
-            if n["conflict_count"] > 5:
-                conflict_risk += 10
-            elif n["conflict_count"] > 0:
-                conflict_risk += n["conflict_count"] * 1.5
+            # News conflict articles (volume-normalized)
+            n_total = max(n["count"], 1)
+            if n["conflict_count"] > 0:
+                conflict_rate = n["conflict_count"] / n_total
+                if conflict_rate > 0.15:
+                    conflict_risk += 10
+                else:
+                    conflict_risk += min(8, conflict_rate * 50)
 
             conflict_risk = min(100, conflict_risk)
 
@@ -266,11 +345,13 @@ def rebuild_country_profiles():
             elif threat_count > 0:
                 cyber_risk += min(15, threat_count * 2)
 
-            # News cyber articles
-            if n["cyber_count"] > 3:
-                cyber_risk += 15
-            elif n["cyber_count"] > 0:
-                cyber_risk += n["cyber_count"] * 3
+            # News cyber articles (volume-normalized)
+            if n["cyber_count"] > 0:
+                cyber_rate = n["cyber_count"] / n_total
+                if cyber_rate > 0.10:
+                    cyber_risk += 15
+                else:
+                    cyber_risk += min(12, cyber_rate * 100)
 
             # State-sponsored motivation bumps
             espionage_groups = [a for a in apt_groups if a.get("motivation") in ("espionage", "sabotage")]
@@ -360,11 +441,13 @@ def rebuild_country_profiles():
             elif sanction_count > 0:
                 political_risk += 5
 
-            # Political-category news
-            if n["political_count"] > 5:
-                political_risk += 10
-            elif n["political_count"] > 0:
-                political_risk += n["political_count"] * 1.5
+            # Political-category news (volume-normalized)
+            if n["political_count"] > 0:
+                political_rate = n["political_count"] / n_total
+                if political_rate > 0.15:
+                    political_risk += 10
+                else:
+                    political_risk += min(8, political_rate * 50)
 
             # Event tone signal
             tone = g.get("tone_7d")
@@ -390,11 +473,13 @@ def rebuild_country_profiles():
                     elif z["displaced"] > 100000:
                         civil_unrest += 10
 
-            # News protest / unrest articles
-            if n["unrest_count"] > 3:
-                civil_unrest += 20
-            elif n["unrest_count"] > 0:
-                civil_unrest += n["unrest_count"] * 5
+            # News protest / unrest articles (volume-normalized)
+            if n["unrest_count"] > 0:
+                unrest_rate = n["unrest_count"] / n_total
+                if unrest_rate > 0.10:
+                    civil_unrest += 20
+                else:
+                    civil_unrest += min(15, unrest_rate * 150)
 
             # GDELT proxy
             if gdelt_conflicts > 5:
@@ -410,6 +495,12 @@ def rebuild_country_profiles():
                 civil_unrest * 0.18 +
                 cyber_risk * 0.13
             )
+
+            # === COPING CAPACITY DAMPENER (INFORM methodology) ===
+            # Countries with high structural coping (GDP, alliances, governance)
+            # absorb event-based signals better — reduces noise from news volume
+            coping = _compute_coping_capacity(country_code, e, alliance_members)
+            overall = overall * (1.0 - coping * 0.4)
 
             # === ASSESSMENT TEXT ===
             parts = []

@@ -428,13 +428,32 @@ def correlate_news_sentiment():
 
 
 def _get_sanctioned_countries(db) -> set:
+    """Return countries that are actual sanctions targets, not countries where
+    sanctioned individuals happen to live. A country is a target if >50% of
+    a sanctions program's entries share that country_code."""
     try:
+        from collections import defaultdict
         rows = db.execute(text(
-            "SELECT DISTINCT country_code FROM sanction_entries WHERE active = true"
+            "SELECT program, country_code, COUNT(*) FROM sanction_entries "
+            "WHERE active = true AND program IS NOT NULL AND country_code IS NOT NULL "
+            "GROUP BY program, country_code"
         )).fetchall()
-        result = {r[0] for r in rows if r[0]}
-        if result:
-            return result
+        prog_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        prog_totals: dict[str, int] = defaultdict(int)
+        for prog, cc, cnt in rows:
+            prog_counts[prog][cc] += cnt
+            prog_totals[prog] += cnt
+        targets: set = set()
+        for prog, cc_counts in prog_counts.items():
+            total = prog_totals[prog]
+            if total < 5:
+                continue
+            for cc, cnt in cc_counts.items():
+                if cnt / total > 0.5:
+                    targets.add(cc)
+                    break
+        if targets:
+            return targets
     except Exception:
         pass
     return {"RUS", "IRN", "PRK", "SYR", "CUB", "VEN", "BLR", "MMR", "SDN", "LBY", "AFG"}

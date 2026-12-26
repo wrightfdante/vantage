@@ -13,14 +13,21 @@ from config import settings
 logger = logging.getLogger("vantage.economic")
 
 
+_WGI_CODES = frozenset({
+    "GOV_WGI_GE.EST", "GOV_WGI_RQ.EST", "GOV_WGI_RL.EST",
+    "GOV_WGI_VA.EST", "GOV_WGI_PV.EST", "GOV_WGI_CC.EST",
+})
+
+
 async def ingest_worldbank_indicator(indicator_code: str, indicator_name: str) -> int:
     """Fetch a single indicator for all countries from World Bank API."""
     url = f"{settings.worldbank_base_url}/country/all/indicator/{indicator_code}"
+    source = "75" if indicator_code in _WGI_CODES else "2"
     params = {
         "format": "json",
         "per_page": 10000,
         "date": "2015:2026",
-        "source": "2",
+        "source": source,
     }
 
     records = []
