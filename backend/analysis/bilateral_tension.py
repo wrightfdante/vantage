@@ -42,8 +42,38 @@ CAMEO_TENSION: dict[str, float] = {
     "20": 1.0,    # Use unconventional mass violence
 }
 
-_NATO = {'USA','GBR','FRA','DEU','ITA','ESP','CAN','NLD','BEL','NOR','DNK','PRT','ISL','LUX','TUR','GRC','POL','CZE','HUN','SVK','SVN','EST','LVA','LTU','HRV','BGR','ROU','MNE','MKD','ALB','FIN','SWE'}
-_EU = {'FRA','DEU','ITA','ESP','NLD','BEL','LUX','AUT','PRT','GRC','IRL','FIN','SWE','DNK','POL','CZE','SVK','HUN','SVN','EST','LVA','LTU','HRV','BGR','ROU','CYP','MLT'}
+_alliance_cache: dict[str, set[str]] = {}
+_alliance_cache_ts: float = 0
+
+
+def _load_alliance_members() -> dict[str, set[str]]:
+    import time
+    global _alliance_cache, _alliance_cache_ts
+    if _alliance_cache and time.time() - _alliance_cache_ts < 3600:
+        return _alliance_cache
+
+    from backend.database import SessionLocal
+    from sqlalchemy import text
+    db = SessionLocal()
+    try:
+        rows = db.execute(text(
+            "SELECT DISTINCT country_a, country_b, alliance_name FROM military_alliances WHERE active = true"
+        )).fetchall()
+        members: dict[str, set[str]] = {}
+        for a, b, name in rows:
+            members.setdefault(name, set()).update([a, b])
+        _alliance_cache = members
+        _alliance_cache_ts = time.time()
+        return members
+    except Exception:
+        return {
+            "NATO": {'USA','GBR','FRA','DEU','ITA','ESP','CAN','NLD','BEL','NOR','DNK','PRT','ISL','LUX','TUR','GRC','POL','CZE','HUN','SVK','SVN','EST','LVA','LTU','HRV','BGR','ROU','MNE','MKD','ALB','FIN','SWE'},
+            "European Union": {'FRA','DEU','ITA','ESP','NLD','BEL','LUX','AUT','PRT','GRC','IRL','FIN','SWE','DNK','POL','CZE','SVK','HUN','SVN','EST','LVA','LTU','HRV','BGR','ROU','CYP','MLT'},
+        }
+    finally:
+        db.close()
+
+
 _FIVE_EYES = {'USA','GBR','CAN','AUS','NZL'}
 
 
@@ -51,9 +81,12 @@ def _alliance_bias(c1: str, c2: str) -> float:
     pair = {c1, c2}
     if pair <= _FIVE_EYES:
         return -0.25
-    if pair <= _NATO:
+    alliances = _load_alliance_members()
+    nato = alliances.get("NATO", set())
+    eu = alliances.get("European Union", set())
+    if pair <= nato:
         return -0.20
-    if pair <= _EU:
+    if pair <= eu:
         return -0.18
     return 0.0
 

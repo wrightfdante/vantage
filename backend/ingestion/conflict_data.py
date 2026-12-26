@@ -353,11 +353,7 @@ ACTIVE_CONFLICTS = [
         "type": "interstate_war",
         "status": "active_combat",
         "start": "2022-02-24",
-        "fatalities": 500000,
-        "civilians": 30000,
-        "displaced": 14000000,
         "attack_types": ["drones", "artillery", "missiles", "armour", "infantry", "cyber", "naval"],
-        "description": "Full-scale interstate war following Russia's invasion. Frontline warfare with heavy use of FPV drones, guided missiles, artillery barrages, and electronic warfare.",
     },
     {
         "name": "Israel-Palestine Conflict",
@@ -366,11 +362,7 @@ ACTIVE_CONFLICTS = [
         "type": "armed_conflict",
         "status": "active_combat",
         "start": "2023-10-07",
-        "fatalities": 60000,
-        "civilians": 45000,
-        "displaced": 2000000,
         "attack_types": ["airstrikes", "artillery", "rockets", "infantry", "tunnels", "naval_blockade"],
-        "description": "Full-scale military campaign following Hamas Oct 7 attack. IDF ground operations in Gaza with sustained aerial bombardment, urban warfare, and humanitarian crisis.",
     },
     {
         "name": "Sudan Civil War",
@@ -379,11 +371,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "active_combat",
         "start": "2023-04-15",
-        "fatalities": 150000,
-        "civilians": 50000,
-        "displaced": 11000000,
         "attack_types": ["artillery", "infantry", "airstrikes", "militia", "looting"],
-        "description": "War between SAF and RSF paramilitaries. Mass atrocities, ethnic cleansing in Darfur, widespread famine, and infrastructure destruction. Estimated 100k-150k dead including conflict-related disease and starvation.",
     },
     {
         "name": "Myanmar Civil War",
@@ -392,11 +380,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "active_combat",
         "start": "2021-02-01",
-        "fatalities": 50000,
-        "civilians": 8000,
-        "displaced": 2600000,
         "attack_types": ["infantry", "airstrikes", "artillery", "guerrilla", "IEDs"],
-        "description": "Multi-front resistance against military junta. Ethnic armed organisations and People's Defence Forces conducting guerrilla operations across multiple states.",
     },
     {
         "name": "Ethiopian Tigray/Amhara",
@@ -405,11 +389,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "ceasefire",
         "start": "2020-11-04",
-        "fatalities": 600000,
-        "civilians": 200000,
-        "displaced": 5000000,
         "attack_types": ["infantry", "artillery", "airstrikes", "militia", "siege"],
-        "description": "Pretoria Agreement ceasefire largely holding but Amhara Fano militia insurgency continues. Massive humanitarian toll with ongoing food insecurity.",
     },
     {
         "name": "Syrian Civil War",
@@ -418,11 +398,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "ceasefire",
         "start": "2011-03-15",
-        "fatalities": 610000,
-        "civilians": 300000,
-        "displaced": 13000000,
         "attack_types": ["airstrikes", "artillery", "drones", "chemical", "infantry", "siege"],
-        "description": "Assad regime collapsed Dec 2024. HTS leader Ahmad al-Sharaa controls Damascus. Transitional government forming. Israeli operations in buffer zone. Kurdish SDF controls northeast. Sporadic clashes between factions.",
     },
     {
         "name": "Sahel Insurgency",
@@ -431,10 +407,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2012-01-01",
-        "fatalities": 50000,
-        "displaced": 4000000,
         "attack_types": ["IEDs", "ambushes", "infantry", "kidnapping", "raids"],
-        "description": "Jihadist insurgency across the Sahel belt. JNIM and ISGS conducting attacks against military and civilian targets. Wagner/Africa Corps deployed.",
     },
     {
         "name": "Somalia Al-Shabaab",
@@ -443,10 +416,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2006-01-01",
-        "fatalities": 20000,
-        "displaced": 3600000,
         "attack_types": ["IEDs", "VBIED", "ambushes", "mortar", "assassinations"],
-        "description": "Al-Shabaab controlling rural areas with periodic attacks on Mogadishu and other cities. Government offensive with ATMIS support ongoing.",
     },
     {
         "name": "DRC Eastern Conflict",
@@ -455,11 +425,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "escalating",
         "start": "1998-08-02",
-        "fatalities": 6000000,
-        "civilians": 4000000,
-        "displaced": 7000000,
         "attack_types": ["infantry", "artillery", "militia", "mining_conflict", "looting", "drones"],
-        "description": "Major escalation since late 2024. Rwanda-backed M23 seized Goma in Jan 2025, displacing hundreds of thousands. FARDC, SADC forces, and 100+ armed groups in eastern provinces. Resource-driven conflict (coltan, cobalt, gold). Humanitarian catastrophe — 6M+ total deaths since 1998.",
     },
     {
         "name": "Yemen Civil War",
@@ -468,11 +434,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "active_combat",
         "start": "2014-09-21",
-        "fatalities": 377000,
-        "civilians": 150000,
-        "displaced": 4500000,
         "attack_types": ["drones", "missiles", "naval", "airstrikes", "artillery", "anti-ship"],
-        "description": "Houthi forces continue Red Sea shipping attacks with anti-ship missiles and drones. US/UK conducting strikes against Houthi positions. 377k deaths include conflict-related famine and disease.",
     },
     {
         "name": "Afghanistan Taliban Insurgency",
@@ -481,10 +443,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2001-10-07",
-        "fatalities": 240000,
-        "displaced": 6000000,
         "attack_types": ["IEDs", "infantry", "raids", "suicide_bombing"],
-        "description": "Taliban governance facing ISIS-K insurgency. Periodic attacks on minorities and infrastructure. Humanitarian crisis continues.",
     },
     {
         "name": "Nagorno-Karabakh",
@@ -493,10 +452,7 @@ ACTIVE_CONFLICTS = [
         "type": "territorial_dispute",
         "status": "resolved",
         "start": "2020-09-27",
-        "fatalities": 7000,
-        "displaced": 120000,
         "attack_types": ["drones", "artillery", "armour", "infantry"],
-        "description": "Azerbaijan recaptured Nagorno-Karabakh in Sept 2023. Ethnic Armenian population displaced. Post-conflict tensions remain.",
     },
     {
         "name": "Taiwan Strait Tensions",
@@ -506,7 +462,6 @@ ACTIVE_CONFLICTS = [
         "status": "frozen",
         "start": "1949-01-01",
         "attack_types": ["naval_patrol", "airspace_incursion", "cyber", "grey_zone"],
-        "description": "PLA military exercises, frequent ADIZ incursions, naval patrols near median line. Grey zone operations including sand dredging and cable cuts.",
     },
     {
         "name": "India-Pakistan Kashmir",
@@ -516,7 +471,6 @@ ACTIVE_CONFLICTS = [
         "status": "frozen",
         "start": "1947-10-22",
         "attack_types": ["skirmish", "artillery", "infiltration", "terrorism"],
-        "description": "Line of Control remains tense. Periodic cross-border firing and infiltration attempts. India maintains security operations in J&K.",
     },
     {
         "name": "South China Sea Disputes",
@@ -525,7 +479,6 @@ ACTIVE_CONFLICTS = [
         "type": "territorial_dispute",
         "status": "escalating",
         "attack_types": ["naval_standoff", "water_cannon", "ramming", "grey_zone", "reef_building"],
-        "description": "Chinese coast guard and maritime militia harassing Philippine vessels at Second Thomas Shoal and Scarborough Shoal. Military base construction on artificial islands.",
     },
     {
         "name": "Nigeria Boko Haram/ISWAP Insurgency",
@@ -534,11 +487,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2009-07-01",
-        "fatalities": 40000,
-        "civilians": 20000,
-        "displaced": 3000000,
         "attack_types": ["IEDs", "suicide_bombing", "kidnapping", "infantry", "raids"],
-        "description": "ISWAP dominant in Lake Chad basin after splintering from Boko Haram. JAS faction weakened but still active. Mass kidnappings, attacks on military bases, and displacement across NE Nigeria, Niger, Chad, Cameroon.",
     },
     {
         "name": "Nigeria Banditry Crisis",
@@ -547,11 +496,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2017-01-01",
-        "fatalities": 12000,
-        "civilians": 8000,
-        "displaced": 1500000,
         "attack_types": ["kidnapping", "raids", "infantry", "cattle_rustling"],
-        "description": "Armed bandit groups in northwest Nigeria (Zamfara, Katsina, Kaduna, Niger states). Mass kidnappings for ransom, village raids, and cattle rustling. Some groups adopting jihadist ideology with ISWAP links.",
     },
     {
         "name": "Global Ransomware Operations",
@@ -560,10 +505,7 @@ ACTIVE_CONFLICTS = [
         "type": "cyber_conflict",
         "status": "escalating",
         "start": "2017-05-01",
-        "fatalities": 0,
-        "displaced": 0,
         "attack_types": ["ransomware", "data_exfiltration", "supply_chain", "phishing", "zero_day"],
-        "description": "Organised ransomware ecosystem: LockBit (disrupted 2024, reconstituting), BlackCat/ALPHV, Cl0p, Black Basta, Akira. Lazarus Group (DPRK) targeting crypto. Russian-speaking groups operate with tacit state tolerance. Healthcare, critical infrastructure, and education sectors heavily targeted.",
     },
     {
         "name": "Haiti Gang Crisis",
@@ -572,11 +514,7 @@ ACTIVE_CONFLICTS = [
         "type": "civil_war",
         "status": "active_combat",
         "start": "2021-07-07",
-        "fatalities": 10000,
-        "civilians": 7000,
-        "displaced": 700000,
         "attack_types": ["infantry", "kidnapping", "raids", "arson", "sniper"],
-        "description": "Armed gangs control ~80%% of Port-au-Prince. Coalition led by 'Viv Ansanm' alliance destabilised government. Multinational Security Support mission (Kenya-led) deployed. Mass kidnappings, sexual violence, and displacement. State institutions largely non-functional.",
     },
     {
         "name": "Mozambique Cabo Delgado Insurgency",
@@ -585,11 +523,7 @@ ACTIVE_CONFLICTS = [
         "type": "insurgency",
         "status": "active_combat",
         "start": "2017-10-01",
-        "fatalities": 5000,
-        "civilians": 2500,
-        "displaced": 1000000,
         "attack_types": ["infantry", "raids", "kidnapping", "arson", "IEDs"],
-        "description": "ISIS-linked Ansar al-Sunna (locally 'al-Shabaab') insurgency in northern Mozambique. Attacks on villages, beheadings, and displacement. SADC and Rwandan forces supporting counter-insurgency. LNG projects disrupted.",
     },
     {
         "name": "State-Sponsored Cyber Operations",
@@ -598,10 +532,7 @@ ACTIVE_CONFLICTS = [
         "type": "cyber_conflict",
         "status": "escalating",
         "start": "2007-01-01",
-        "fatalities": 0,
-        "displaced": 0,
         "attack_types": ["APT", "espionage", "infrastructure_attack", "influence_operations", "zero_day", "supply_chain"],
-        "description": "Persistent state-sponsored campaigns: Fancy Bear/Cozy Bear (RUS), APT41/Volt Typhoon (CHN), Charming Kitten (IRN), Lazarus (PRK). Chinese Volt Typhoon pre-positioning in US critical infrastructure. Election interference operations. Espionage targeting defence, telecoms, and government networks globally.",
     },
 ]
 
@@ -614,14 +545,16 @@ def seed_conflict_zones():
 
     try:
         for conflict in ACTIVE_CONFLICTS:
-            # Check if already exists
             existing = db.query(ConflictZone).filter(
                 ConflictZone.name == conflict["name"]
             ).first()
             if existing:
+                existing.countries_involved = conflict.get("countries", existing.countries_involved)
+                existing.conflict_type = conflict.get("type", existing.conflict_type)
+                if conflict.get("attack_types"):
+                    existing.attack_types = conflict["attack_types"]
                 continue
 
-            # Validate primary country FK
             primary = conflict.get("primary")
             if primary and primary not in valid_codes:
                 logger.warning(
@@ -630,7 +563,6 @@ def seed_conflict_zones():
                 )
                 primary = None
 
-            # Parse start date
             start_date = None
             if conflict.get("start"):
                 try:
@@ -645,39 +577,16 @@ def seed_conflict_zones():
                 status=conflict.get("status", "active_combat"),
                 start_date=start_date,
                 conflict_type=conflict.get("type", "civil_war"),
-                total_fatalities=conflict.get("fatalities", 0),
-                civilian_fatalities=conflict.get("civilians", 0),
-                displaced_persons=conflict.get("displaced", 0),
+                total_fatalities=0,
+                civilian_fatalities=0,
+                displaced_persons=0,
                 intensity_score=_calc_intensity(conflict),
                 trend=_status_to_trend(conflict.get("status", "")),
                 attack_types=conflict.get("attack_types"),
-                description=conflict.get("description"),
                 last_updated=datetime.now(timezone.utc),
             )
             db.add(zone)
             inserted += 1
-
-        for conflict in ACTIVE_CONFLICTS:
-            zone = db.query(ConflictZone).filter(
-                ConflictZone.name == conflict["name"]
-            ).first()
-            if zone:
-                zone.status = conflict.get("status", zone.status)
-                zone.trend = _status_to_trend(conflict.get("status", zone.status))
-                zone.conflict_type = conflict.get("type", zone.conflict_type)
-                zone.countries_involved = conflict.get("countries", zone.countries_involved)
-                if conflict.get("fatalities") is not None:
-                    zone.total_fatalities = conflict["fatalities"]
-                if conflict.get("civilians") is not None:
-                    zone.civilian_fatalities = conflict["civilians"]
-                if conflict.get("displaced") is not None:
-                    zone.displaced_persons = conflict["displaced"]
-                if conflict.get("attack_types"):
-                    zone.attack_types = conflict["attack_types"]
-                if conflict.get("description"):
-                    zone.description = conflict["description"]
-                zone.intensity_score = _calc_intensity(conflict)
-                zone.last_updated = datetime.now(timezone.utc)
 
         db.commit()
         logger.info(f"Seeded {inserted} conflict zones ({len(ACTIVE_CONFLICTS)} total defined)")
@@ -1040,22 +949,77 @@ def derive_conflict_events_from_gdelt(days: int = 7) -> int:
     return count
 
 
+def update_zone_stats_from_events():
+    """Aggregate ACLED event fatalities into conflict zone totals."""
+    db: Session = SessionLocal()
+    try:
+        zones = db.query(ConflictZone).all()
+        updated = 0
+        for zone in zones:
+            codes = zone.countries_involved or []
+            if not codes:
+                continue
+
+            from sqlalchemy import func as sqlfunc
+            fatality_sum = db.query(
+                sqlfunc.coalesce(sqlfunc.sum(ConflictEvent.fatalities), 0)
+            ).filter(
+                ConflictEvent.country_code.in_(codes),
+            ).scalar()
+
+            recent_90d = datetime.now(timezone.utc) - timedelta(days=90)
+            recent_events = db.query(sqlfunc.count()).filter(
+                ConflictEvent.country_code.in_(codes),
+                ConflictEvent.event_date >= recent_90d,
+            ).scalar()
+
+            recent_fatalities = db.query(
+                sqlfunc.coalesce(sqlfunc.sum(ConflictEvent.fatalities), 0)
+            ).filter(
+                ConflictEvent.country_code.in_(codes),
+                ConflictEvent.event_date >= recent_90d,
+            ).scalar()
+
+            if fatality_sum > 0:
+                zone.total_fatalities = max(zone.total_fatalities or 0, fatality_sum)
+            zone.intensity_score = _calc_zone_intensity(
+                zone.status or "active_combat", fatality_sum, recent_events, recent_fatalities
+            )
+            zone.last_updated = datetime.now(timezone.utc)
+            updated += 1
+
+        db.commit()
+        logger.info(f"Updated stats for {updated} conflict zones from ACLED events")
+    except Exception as e:
+        logger.error(f"Zone stats update error: {e}")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _calc_zone_intensity(status: str, total_fat: int, recent_events: int, recent_fat: int) -> float:
+    base = {
+        "active_combat": 0.55,
+        "escalating": 0.45,
+        "ceasefire": 0.2,
+        "frozen": 0.1,
+        "resolved": 0.05,
+    }.get(status, 0.35)
+    event_score = min(0.2, recent_events / 500)
+    fat_score = min(0.2, recent_fat / 10000)
+    return round(min(0.98, base + event_score + fat_score), 2)
+
+
 async def run_conflict_ingestion():
-    """Orchestrate conflict data ingestion: GDELT-derived events + zone seeding."""
+    """Orchestrate conflict data ingestion: ACLED events + zone seeding + stats aggregation."""
     logger.info("Starting conflict data ingestion")
 
     event_count = await ingest_acled_data(days=30)
     logger.info(f"ACLED/UCDP conflict events: {event_count}")
 
-    # GDELT actor extraction is too noisy for conflict events — actors like
-    # "AIR FORCE vs FINLAND" and "RUSSIA vs DOMINICAN REPUBLIC" pollute the feed.
-    # Use ACLED/UCDP + seed data instead. GDELT geopolitical_events are still
-    # used for broader event tracking on the main dashboard.
-    # gdelt_count = derive_conflict_events_from_gdelt(days=7)
-    # logger.info(f"GDELT-derived conflict events: {gdelt_count}")
-
     seed_conflict_zones()
     enrich_zone_attack_types()
+    update_zone_stats_from_events()
 
     logger.info("Conflict data ingestion complete")
 

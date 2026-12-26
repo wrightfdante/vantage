@@ -427,7 +427,17 @@ def correlate_news_sentiment():
     return correlations_created
 
 
-SANCTIONED_COUNTRIES = {"RUS", "IRN", "PRK", "SYR", "CUB", "VEN", "BLR", "MMR", "SDN", "LBY", "AFG"}
+def _get_sanctioned_countries(db) -> set:
+    try:
+        rows = db.execute(text(
+            "SELECT DISTINCT country_code FROM sanction_entries WHERE active = true"
+        )).fetchall()
+        result = {r[0] for r in rows if r[0]}
+        if result:
+            return result
+    except Exception:
+        pass
+    return {"RUS", "IRN", "PRK", "SYR", "CUB", "VEN", "BLR", "MMR", "SDN", "LBY", "AFG"}
 
 
 def correlate_trade_impact():
@@ -435,6 +445,8 @@ def correlate_trade_impact():
     db = SessionLocal()
     correlations_created = []
     try:
+        sanctioned_countries = _get_sanctioned_countries(db)
+
         high_deps = db.execute(text("""
             SELECT reporter_code, partner_code, export_dependency, import_dependency,
                    export_value_usd, import_value_usd, total_trade, year
@@ -461,7 +473,7 @@ def correlate_trade_impact():
 
             partner_profile = profiles.get(partner)
             partner_risk = partner_profile.overall_risk if partner_profile else 0
-            is_sanctioned = partner in SANCTIONED_COUNTRIES
+            is_sanctioned = partner in sanctioned_countries
 
             dep_type = "export" if exp_dep > imp_dep else "import"
             dep_pct = max(exp_dep, imp_dep)

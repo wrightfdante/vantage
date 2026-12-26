@@ -577,7 +577,7 @@ async def run_initial_ingestion():
         [_run_gdelt(), _run_economic(), run_market_ingestion(), _run_fred_data()],
         [_run_news(), _run_google_news_continuous(), _run_conflict()],
         [_run_sanctions(), _run_reliefweb(), _run_social_media()],
-        [_run_cyber(), _run_cisa_kev(), _run_trade()],
+        [_run_cyber(), _run_cisa_kev(), _run_trade(), _run_political()],
     ]
     for i, batch in enumerate(batches, 1):
         await asyncio.gather(*batch, return_exceptions=True)
