@@ -63,7 +63,7 @@ def _seed_leaders(db: Session):
         ("USA", "Donald Trump", "President", "Republican", "2025-01-20", 43.0, "National Populist"),
         ("CHN", "Xi Jinping", "President", "CPC", "2013-03-14", None, "Marxist-Leninist"),
         ("RUS", "Vladimir Putin", "President", "United Russia", "2012-05-07", 83.0, "Authoritarian Nationalist"),
-        ("GBR", "Keir Starmer", "Prime Minister", "Labour", "2024-07-05", 28.0, "Social Democrat"),
+        ("GBR", "Andy Burnham", "Prime Minister", "Labour", "2026-05-01", 42.0, "Social Democrat"),
         ("FRA", "Emmanuel Macron", "President", "Renaissance", "2017-05-14", 22.0, "Liberal Centrist"),
         ("DEU", "Friedrich Merz", "Chancellor", "CDU", "2025-05-06", 40.0, "Christian Democrat"),
         ("IND", "Narendra Modi", "Prime Minister", "BJP", "2014-05-26", 62.0, "Hindu Nationalist"),
@@ -241,6 +241,12 @@ def _seed_leaders(db: Session):
                        ideology=ideology, category='head_of_state')
 
     from backend.models.political import PoliticalLeader
+    starmer = db.query(PoliticalLeader).filter(PoliticalLeader.name == "Keir Starmer").first()
+    if starmer:
+        starmer.is_current = False
+        starmer.left_office = _dt("2026-04-15")
+        starmer.category = 'head_of_state'
+
     han = db.query(PoliticalLeader).filter(PoliticalLeader.name == "Han Duck-soo").first()
     if han:
         han.is_current = False
@@ -447,8 +453,8 @@ def _seed_elections(db: Session):
          "Trump won 312-226 Electoral College victory over Harris.", False, 1.0),
         ("GBR", "General Election", "2024-07-04", "completed", "Keir Starmer", "Labour", 59.9,
          "Labour landslide: 411 seats. Conservatives reduced to 121.", False, 0.95),
-        ("GBR", "General Election", "2024-07-04", "completed", "Keir Starmer", "Labour", 59.9,
-         "Labour won 412 seats in landslide victory ending 14 years of Conservative government.", True, 0.95),
+        ("GBR", "General Election", "2026-04-15", "completed", "Andy Burnham", "Labour", 62.0,
+         "Burnham succeeds Starmer as PM after leadership challenge and snap election.", True, 0.95),
         ("IND", "General Election", "2024-06-04", "completed", "Narendra Modi", "BJP", 65.8,
          "NDA coalition won 293 seats; BJP fell below 272 majority threshold alone.", False, 0.95),
         ("MEX", "Presidential", "2024-06-02", "completed", "Claudia Sheinbaum", "Morena", 61.0,
@@ -515,10 +521,10 @@ def _seed_political_events(db: Session):
          "President Yoon Suk-yeol impeached after brief martial law declaration. Lee Jae-myung won snap election.",
          "2024-12-14", 0.95, "Constitutional crisis; market volatility; alliance management disruption.",
          ["Lee Jae-myung"]),
-        ("GBR", "leadership_change", "Keir Starmer Becomes Prime Minister",
-         "Labour won 2024 general election in landslide. Starmer became PM, ending 14 years of Conservative rule.",
-         "2024-07-05", 0.85, "New UK government; focus on economic growth; NHS reform; UK-EU relationship reset.",
-         ["Keir Starmer"]),
+        ("GBR", "leadership_change", "Andy Burnham Becomes Prime Minister",
+         "Andy Burnham won Labour leadership challenge against Keir Starmer, called snap election, won with strong majority.",
+         "2026-05-01", 0.85, "New UK leadership; focus on regional investment; potential Brexit relationship reset.",
+         ["Andy Burnham"]),
         ("FRA", "government_collapse", "French Government Toppled by No-Confidence",
          "PM Barnier's government fell after no-confidence motion over budget.",
          "2024-12-04", 0.8, "Political paralysis; budget uncertainty; weakened Macron presidency.",
