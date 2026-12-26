@@ -50,7 +50,7 @@ A **coping capacity dampener** (GDP per capita, NATO/EU alliance membership, WGI
 
 The ML engine runs a 14-stage analysis cycle every 2 hours:
 
-- **Bilateral tension index** -- composite score for every country pair with recent interactions. Weighted blend of CAMEO event codes (30%), Goldstein negativity (25%), news sentiment (20%), conflict events (15%), and sanctions/diplomatic signals (10%). This is the core metric on the Intelligence page.
+- **Bilateral tension index** -- composite score for every country pair with recent interactions. Weighted blend of CAMEO event codes (35%), Goldstein negativity (30%), conflict events (20%), and sanctions pressure (15%). All structured data, no NLP. This is the core metric on the Intelligence page.
 
 - **Escalation sequence detection** -- analyses CAMEO event-code sequences between country pairs over 60 days. Classifies each relationship as escalating, de-escalating, sustained hostility, or volatile. Drives the forecasting page.
 

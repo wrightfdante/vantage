@@ -1,8 +1,9 @@
 """
 Bilateral Tension Index — compound geopolitical score between country pairs.
 
-Combines CAMEO event codes, Goldstein scale, news sentiment, conflict events,
-trade dependency, and sanctions pressure into a single bilateral tension metric.
+Combines CAMEO event codes, Goldstein scale, conflict events, trade dependency,
+and sanctions pressure into a single bilateral tension metric.
+All inputs are structured data — no NLP signals.
 """
 
 import logging
@@ -95,19 +96,18 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
     """
     Compute bilateral tension index for all country pairs with interactions.
 
-    Components (weighted):
-    - CAMEO event analysis (30%): parsed event codes for escalation signals
-    - Goldstein scale (25%): average negativity of bilateral interactions
-    - News sentiment (20%): average sentiment of articles mentioning both countries
-    - Conflict events (15%): count and severity of hostile interactions
-    - Sanctions pressure (10%): active sanctions between pair
+    Components (weighted, all structured data):
+    - CAMEO event analysis (35%): parsed event codes for escalation signals
+    - Goldstein scale (30%): average negativity of bilateral interactions
+    - Conflict events (20%): count and severity of hostile interactions
+    - Sanctions pressure (15%): active sanctions between pair
     """
     db: Session = SessionLocal()
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     pairs: dict[tuple[str, str], dict] = defaultdict(lambda: {
         "cameo_scores": [], "goldstein_scores": [], "event_count": 0,
         "hostile_count": 0, "cooperative_count": 0, "conflict_events": 0,
-        "news_sentiments": [], "sanctions": 0, "trade_dep": 0.0,
+        "sanctions": 0, "trade_dep": 0.0,
         "cameo_distribution": defaultdict(int),
     })
 
@@ -150,34 +150,7 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
 
             p["goldstein_scores"].append(goldstein)
 
-        # --- Stage 2: News sentiment for country pairs ---
-        sentiment_rows = db.execute(text("""
-            SELECT n.sentiment_score, n.country_codes
-            FROM news_articles n
-            WHERE n.published_at >= :cutoff
-              AND n.sentiment_score IS NOT NULL
-              AND n.country_codes IS NOT NULL
-              AND CASE WHEN json_typeof(n.country_codes) = 'array'
-                       THEN json_array_length(n.country_codes) >= 2
-                       ELSE false END
-        """), {"cutoff": cutoff}).fetchall()
-
-        for row in sentiment_rows:
-            sentiment = float(row[0])
-            codes = row[1]
-            if isinstance(codes, str):
-                import json as _json
-                codes = _json.loads(codes)
-            if not isinstance(codes, list):
-                continue
-            cc_list = sorted(set(codes))
-            for i in range(len(cc_list)):
-                for j in range(i + 1, len(cc_list)):
-                    pair_key = tuple(sorted([cc_list[i], cc_list[j]]))
-                    if pair_key in pairs:
-                        pairs[pair_key]["news_sentiments"].append(sentiment)
-
-        # --- Stage 3: Sanctions pressure ---
+        # --- Stage 2: Sanctions pressure ---
         sanction_rows = db.execute(text("""
             SELECT country_code, source, COUNT(*)
             FROM sanction_entries
@@ -226,7 +199,7 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
                     pair_key = tuple(sorted([target, source_cc]))
                     pairs[pair_key]["sanctions"] += weight
 
-        # --- Stage 4: Trade dependency ---
+        # --- Stage 3: Trade dependency ---
         trade_rows = db.execute(text("""
             SELECT reporter_code, partner_code,
                    SUM(total_trade), AVG(COALESCE(export_dependency, 0) + COALESCE(import_dependency, 0))
@@ -244,7 +217,7 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
         # --- Compute composite tension index ---
         results = []
         for (c1, c2), data in pairs.items():
-            if data["event_count"] < 10 and data["sanctions"] < 20 and len(data["news_sentiments"]) < 5:
+            if data["event_count"] < 10 and data["sanctions"] < 20:
                 continue
 
             # CAMEO tension score (0-1): average of CAMEO tension values, shifted to 0-1
@@ -255,32 +228,18 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
             goldstein_avg = sum(data["goldstein_scores"]) / len(data["goldstein_scores"]) if data["goldstein_scores"] else 0
             goldstein_score = max(0, min(1.0, (5 - goldstein_avg) / 10))
 
-            # News sentiment (0-1): negative sentiment → higher tension
-            # Geopolitical news skews negative, so only flag strongly negative
-            if data["news_sentiments"]:
-                sent_avg = sum(data["news_sentiments"]) / len(data["news_sentiments"])
-                if sent_avg < -0.3:
-                    sentiment_score = min(1.0, abs(sent_avg) * 1.2)
-                elif sent_avg < -0.1:
-                    sentiment_score = 0.3 + (abs(sent_avg) - 0.1) * 1.5
-                else:
-                    sentiment_score = max(0, 0.3 - sent_avg * 0.3)
-            else:
-                sentiment_score = 0.35
-
             # Conflict intensity (0-1)
             conflict_score = min(1.0, data["conflict_events"] / 10.0)
 
             # Sanctions pressure (0-1)
             sanctions_score = min(1.0, data["sanctions"] / 50.0)
 
-            # Composite with weights
+            # Composite with weights (all structured signals)
             tension_index = (
-                0.30 * cameo_score +
-                0.25 * goldstein_score +
-                0.20 * sentiment_score +
-                0.15 * conflict_score +
-                0.10 * sanctions_score
+                0.35 * cameo_score +
+                0.30 * goldstein_score +
+                0.20 * conflict_score +
+                0.15 * sanctions_score
             )
 
             tension_index += _alliance_bias(c1, c2)
@@ -330,7 +289,6 @@ def build_bilateral_tension_index(days: int = 90) -> list[dict[str, Any]]:
                 "components": {
                     "cameo": round(cameo_score, 3),
                     "goldstein": round(goldstein_score, 3),
-                    "sentiment": round(sentiment_score, 3),
                     "conflict": round(conflict_score, 3),
                     "sanctions": round(sanctions_score, 3),
                 },
