@@ -269,8 +269,12 @@ class FeatureStore:
                 ctype = r[3] or ""
                 status = r[4] or ""
 
-                is_kinetic = ctype not in ("cyber_conflict", "territorial_dispute") or (
-                    ctype == "territorial_dispute" and status == "active_combat"
+                is_kinetic = ctype not in (
+                    "cyber_conflict", "territorial_dispute",
+                    "political_crisis", "geopolitical_tensions",
+                ) or (
+                    ctype in ("territorial_dispute", "political_crisis")
+                    and status == "active_combat"
                 )
 
                 if is_kinetic:
@@ -278,10 +282,9 @@ class FeatureStore:
                     data[cc]["is_primary_conflict_zone"] = 1.0
                     existing = data[cc].get("conflict_zone_intensity", 0.0)
                     data[cc]["conflict_zone_intensity"] = max(existing, intensity)
+                    if status == "active_combat":
+                        data[cc]["in_active_combat_zone"] = 1.0
 
-                    # Mark involved countries as conflict-zone participants.
-                    # Only propagate zone membership signals — never fake
-                    # events or fatalities (those come from ACLED only).
                     for inv_cc in involved:
                         if inv_cc and inv_cc != cc:
                             data.setdefault(inv_cc, {})
@@ -291,6 +294,8 @@ class FeatureStore:
                                 data[inv_cc]["conflict_zone_intensity"] = spillover
                             if data[inv_cc].get("is_primary_conflict_zone", 0.0) < 1.0:
                                 data[inv_cc]["is_primary_conflict_zone"] = 0.5
+                            if status == "active_combat":
+                                data[inv_cc]["in_active_combat_zone"] = 1.0
         except Exception:
             logger.exception("conflict_zones extraction failed")
 

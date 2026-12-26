@@ -1113,13 +1113,15 @@ class VantagePredictor:
         result["conflict_risk"] = cr
 
         # -- Evidence-based active conflict flag --
-        # True with actual ACLED events+fatalities, or as a country
-        # involved in a high-intensity conflict zone (primary or
-        # belligerent). is_primary >= 0.5 covers countries_involved.
+        # True when: (a) hard ACLED evidence, (b) primary in a kinetic
+        # zone, or (c) involved in an active_combat zone (belligerent).
+        # Peripheral involvement in non-combat zones (escalating, etc.)
+        # does NOT set this flag — avoids labeling backers/neighbours.
+        in_combat = feature_df.get("in_active_combat_zone", pd.Series(0, index=feature_df.index))
         result["has_active_conflict"] = (
             ((events > 0) & (fatalities > 0))
-            | ((is_primary >= 1.0) & (zone_intensity >= 0.6))
-            | ((is_primary >= 0.5) & (zone_intensity >= 0.3))
+            | ((is_primary >= 1.0) & (zone_intensity >= 0.5))
+            | ((is_primary >= 0.5) & (in_combat >= 1.0) & (zone_intensity >= 0.3))
         )
 
         # -- Trend classification --

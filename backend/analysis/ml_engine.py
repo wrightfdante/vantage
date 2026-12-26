@@ -2526,8 +2526,8 @@ def _forecast_escalation_heuristic(
             raw_cz = conflict_raw_intensity.get(cc, 0.0)
             is_in_active_conflict = (
                 has_combat_evidence
-                or (cc in conflict_primary and cz_intensity >= 0.6)
-                or (cc in conflict_peripheral and raw_cz >= 0.4)
+                or (cc in conflict_primary and cz_intensity >= 0.5)
+                or (cc in conflict_peripheral and raw_cz >= 0.5)
             )
 
             forecasts.append({
